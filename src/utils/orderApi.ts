@@ -153,12 +153,15 @@ export function buildOrderSubmissionPayload(params: {
 }
 
 /**
- * Builds multipart/form-data payload ready for any backend endpoint (REST, worker, Telegram bridge).
- * JSON metadata goes in `payload`, raw uploaded files go in `artwork_front` / `artwork_back`.
+ * Builds multipart/form-data payload matching Cloudflare Pages `POST /api/orders`:
+ * - `payload`: JSON string with order metadata
+ * - `artwork_front` / `artwork_back`: clean original artwork files
+ * - `mockup_front` / `mockup_back`: optional rendered garment previews
  */
 export function buildOrderFormData(
   payload: OrderSubmissionPayload,
-  artworkFiles?: Partial<Record<GarmentSide, File>>
+  artworkFiles?: Partial<Record<GarmentSide, File>>,
+  mockupFiles?: Partial<Record<GarmentSide, File>>
 ): FormData {
   const formData = new FormData();
   formData.append('payload', JSON.stringify(payload));
@@ -168,12 +171,18 @@ export function buildOrderFormData(
   if (artworkFiles?.back) {
     formData.append('artwork_back', artworkFiles.back, artworkFiles.back.name);
   }
+  if (mockupFiles?.front) {
+    formData.append('mockup_front', mockupFiles.front, mockupFiles.front.name);
+  }
+  if (mockupFiles?.back) {
+    formData.append('mockup_back', mockupFiles.back, mockupFiles.back.name);
+  }
   return formData;
 }
 
 export function payloadToOrderRecord(
   payload: OrderSubmissionPayload,
-  overrides?: Partial<Pick<OrderRecord, 'id' | 'status' | 'source' | 'totalUah'>>
+  overrides?: Partial<Pick<OrderRecord, 'id' | 'status' | 'source' | 'totalUah' | 'serverStatus'>>
 ): OrderRecord {
   const id = overrides?.id ?? payload.clientOrderId;
   const totalUah =
@@ -200,6 +209,7 @@ export function payloadToOrderRecord(
     garment: payload.garment,
     prints: payload.prints,
     pricing: payload.pricing,
+    ...(overrides?.serverStatus ? { serverStatus: overrides.serverStatus } : {}),
   };
 }
 
@@ -249,6 +259,10 @@ export function sanitizeStoredOrders(raw: unknown): OrderRecord[] {
         : 'cold-matte';
 
     const urgency: UrgencyTier = obj.urgency === 'express' ? 'express' : 'standard';
+    const serverStatus =
+      obj.serverStatus === 'SENT' || obj.serverStatus === 'TG_FAILED'
+        ? obj.serverStatus
+        : undefined;
 
     valid.push({
       id: obj.id,
@@ -269,41 +283,69 @@ export function sanitizeStoredOrders(raw: unknown): OrderRecord[] {
       garment: (obj.garment as OrderRecord['garment']) ?? undefined,
       prints: (obj.prints as OrderRecord['prints']) ?? undefined,
       pricing: (obj.pricing as OrderRecord['pricing']) ?? undefined,
+      ...(serverStatus ? { serverStatus } : {}),
     });
   }
   return valid;
 }
 
-export function getConfiguredOrderApiUrl(): string | null {
+export const DEFAULT_ORDER_API_URL = '/api/orders';
+
+export function getConfiguredOrderApiUrl(): string {
   try {
     const raw = (import.meta as { env?: Record<string, string | undefined> }).env
       ?.VITE_ORDER_API_URL;
-    if (typeof raw !== 'string') return null;
+    if (typeof raw !== 'string') return DEFAULT_ORDER_API_URL;
     const trimmed = raw.trim();
-    if (!trimmed) return null;
+    if (!trimmed) return DEFAULT_ORDER_API_URL;
     if (trimmed.startsWith('/')) return trimmed;
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
       return trimmed;
     }
-    return null;
+    return DEFAULT_ORDER_API_URL;
   } catch {
-    return null;
+    return DEFAULT_ORDER_API_URL;
   }
 }
 
 export interface SubmitOrderOptions {
   apiUrl?: string | null;
   artworkFiles?: Partial<Record<GarmentSide, File>>;
+  mockupFiles?: Partial<Record<GarmentSide, File>>;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
+  /** Must be explicitly true to allow local-demo fallback when `apiUrl` is null. */
+  allowLocalDemoFallback?: boolean;
+}
+
+function mapServerFieldErrors(raw: unknown): OrderCustomerErrors | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const mapped: OrderCustomerErrors = {};
+  if (typeof src['customer.contactName'] === 'string') {
+    mapped.contactName = src['customer.contactName'];
+  }
+  if (typeof src['customer.email'] === 'string') {
+    mapped.email = src['customer.email'];
+  }
+  if (typeof src['customer.phone'] === 'string') {
+    mapped.phone = src['customer.phone'];
+  }
+  if (typeof src['customer.deliveryOrCity'] === 'string') {
+    mapped.deliveryOrCity = src['customer.deliveryOrCity'];
+  }
+  if (typeof src['customer.comment'] === 'string') {
+    mapped.comment = src['customer.comment'];
+  }
+  return Object.keys(mapped).length > 0 ? mapped : undefined;
 }
 
 /**
- * Backend-agnostic order submitter:
- * - When `apiUrl` (or `VITE_ORDER_API_URL`) is configured, sends multipart/form-data with
- *   `Idempotency-Key` header and AbortController timeout.
- * - When no backend URL is configured, saves a local-demo record cleanly.
+ * Sends order directly to Cloudflare Pages `POST /api/orders` (or `VITE_ORDER_API_URL`):
+ * - Always uses `multipart/form-data` with `payload` JSON + optional `artwork_*` and `mockup_*` files.
+ * - Always sends `Idempotency-Key` header and enforces AbortController timeout.
+ * - Never silently falls back to `local-demo` on missing env or server errors.
  */
 export async function submitOrderRequest(
   payload: OrderSubmissionPayload,
@@ -322,10 +364,16 @@ export async function submitOrderRequest(
     options?.apiUrl !== undefined ? options.apiUrl : getConfiguredOrderApiUrl();
 
   if (!endpoint) {
+    if (options?.allowLocalDemoFallback) {
+      return {
+        ok: true,
+        mode: 'local-demo',
+        order: payloadToOrderRecord(payload, { status: 'local-demo', source: 'local-demo' }),
+      };
+    }
     return {
-      ok: true,
-      mode: 'local-demo',
-      order: payloadToOrderRecord(payload, { status: 'local-demo', source: 'local-demo' }),
+      ok: false,
+      error: 'Адресу сервера замовлень (/api/orders) не налаштовано.',
     };
   }
 
@@ -335,27 +383,39 @@ export async function submitOrderRequest(
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const hasFiles = Boolean(options?.artworkFiles?.front || options?.artworkFiles?.back);
     const response = await fetchFn(endpoint, {
       method: 'POST',
       headers: {
         'Idempotency-Key': payload.idempotencyKey,
-        ...(hasFiles ? {} : { 'Content-Type': 'application/json' }),
+        Accept: 'application/json',
       },
-      body: hasFiles
-        ? buildOrderFormData(payload, options?.artworkFiles)
-        : JSON.stringify(payload),
+      body: buildOrderFormData(payload, options?.artworkFiles, options?.mockupFiles),
       signal: controller.signal,
     });
 
     if (!response.ok) {
       let message = `Помилка сервера (${response.status}). Спробуйте ще раз.`;
+      let serverFieldErrors: OrderCustomerErrors | undefined;
       try {
-        const body = (await response.json()) as { message?: string; error?: string };
-        if (typeof body.message === 'string' && body.message.trim()) {
-          message = body.message.trim();
-        } else if (typeof body.error === 'string' && body.error.trim()) {
+        const body = (await response.json()) as {
+          message?: string;
+          error?: string;
+          fieldErrors?: Record<string, unknown>;
+        };
+        if (typeof body.error === 'string' && body.error.trim()) {
           message = body.error.trim();
+        } else if (typeof body.message === 'string' && body.message.trim()) {
+          message = body.message.trim();
+        }
+        serverFieldErrors = mapServerFieldErrors(body.fieldErrors);
+        // Append first non-customer validation hint (e.g. missing prints/garment) for clarity
+        if (body.fieldErrors && typeof body.fieldErrors === 'object') {
+          const detail = Object.entries(body.fieldErrors).find(
+            ([k, v]) => !k.startsWith('customer.') && typeof v === 'string' && v.trim()
+          );
+          if (detail && typeof detail[1] === 'string' && !message.includes(detail[1])) {
+            message = `${message} ${detail[1]}`;
+          }
         }
       } catch {
         // Ignore non-JSON error responses
@@ -364,17 +424,32 @@ export async function submitOrderRequest(
         ok: false,
         error: message,
         statusCode: response.status,
+        ...(serverFieldErrors ? { fieldErrors: serverFieldErrors } : {}),
       };
     }
 
     let serverId: string | undefined;
     let serverTotal: number | undefined;
+    let serverStatus: 'SENT' | 'TG_FAILED' | undefined;
     try {
-      const json = (await response.json()) as { id?: string; orderId?: string; totalUah?: number };
+      const json = (await response.json()) as {
+        id?: string;
+        orderId?: string;
+        serverTotalUah?: number;
+        totalUah?: number;
+        status?: string;
+      };
       if (typeof json.orderId === 'string' && json.orderId.trim()) serverId = json.orderId.trim();
       else if (typeof json.id === 'string' && json.id.trim()) serverId = json.id.trim();
-      if (typeof json.totalUah === 'number' && Number.isFinite(json.totalUah)) {
+
+      if (typeof json.serverTotalUah === 'number' && Number.isFinite(json.serverTotalUah)) {
+        serverTotal = json.serverTotalUah;
+      } else if (typeof json.totalUah === 'number' && Number.isFinite(json.totalUah)) {
         serverTotal = json.totalUah;
+      }
+
+      if (json.status === 'SENT' || json.status === 'TG_FAILED') {
+        serverStatus = json.status;
       }
     } catch {
       // Allow empty 201/204 responses
@@ -383,11 +458,13 @@ export async function submitOrderRequest(
     return {
       ok: true,
       mode: 'api',
+      ...(serverStatus ? { serverStatus } : {}),
       order: payloadToOrderRecord(payload, {
         id: serverId ?? payload.clientOrderId,
         totalUah: serverTotal,
         status: 'pending',
         source: 'api',
+        serverStatus,
       }),
     };
   } catch (err) {
@@ -399,7 +476,7 @@ export async function submitOrderRequest(
     }
     return {
       ok: false,
-      error: 'Не вдалося з’єднатися із сервером. Спробуйте ще раз або зателефонуйте нам.',
+      error: 'Не вдалося з’єднатися із сервером (/api/orders). Спробуйте ще раз або збережіть чернетку локально.',
     };
   } finally {
     globalThis.clearTimeout(timer);

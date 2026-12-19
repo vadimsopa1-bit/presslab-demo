@@ -1499,6 +1499,26 @@ export function PrintConfigurator({
     if (artworkFilesRef.current.front) artworkFiles.front = artworkFilesRef.current.front;
     if (artworkFilesRef.current.back) artworkFiles.back = artworkFilesRef.current.back;
 
+    const mockupFiles: Partial<Record<GarmentSide, File>> = {};
+    const mockupDataUrl = curSideState.artwork ? buildMockupPngDataUrl() : '';
+    if (mockupDataUrl.startsWith('data:image/png;base64,')) {
+      try {
+        const base64 = mockupDataUrl.slice('data:image/png;base64,'.length);
+        const binary = window.atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        mockupFiles[activeSide] = new File(
+          [bytes],
+          `mockup_${activeSide}.png`,
+          { type: 'image/png' }
+        );
+      } catch {
+        // Ignore mockup conversion errors; artwork originals still submit cleanly
+      }
+    }
+
     onOpenBrief({
       view: garmentType,
       zone: activeSide === 'front' ? 'chest' : 'back',
@@ -1525,6 +1545,7 @@ export function PrintConfigurator({
         back: buildSidePrintSpec('back'),
       },
       artworkFiles,
+      mockupFiles,
     });
   };
 

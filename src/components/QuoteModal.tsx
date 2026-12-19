@@ -1,14 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
 import type {
   FilmType,
   OrderCustomerErrors,
   OrderRecord,
+  OrderSubmissionPayload,
   PrintBriefPayload,
   UrgencyTier,
 } from '../types/presslab';
 import {
   buildOrderSubmissionPayload,
+  generateIdempotencyKey,
+  payloadToOrderRecord,
   submitOrderRequest,
   validateOrderCustomer,
 } from '../utils/orderApi';
@@ -26,6 +29,12 @@ interface QuoteModalProps {
   totalUah: number;
   orders: OrderRecord[];
   onSubmitOrder: (order: OrderRecord) => void;
+}
+
+function getOrderStatusLabel(ord: OrderRecord): string {
+  if (ord.status === 'local-demo') return 'локальна чернетка';
+  if (ord.serverStatus === 'TG_FAILED') return 'записано, очікує повторного сповіщення';
+  return 'передано в обробку';
 }
 
 export function QuoteModal({
@@ -47,9 +56,11 @@ export function QuoteModal({
   const [comment, setComment] = useState('');
   const [errors, setErrors] = useState<OrderCustomerErrors>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [failedPayload, setFailedPayload] = useState<OrderSubmissionPayload | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedOrder, setSubmittedOrder] = useState<OrderRecord | null>(null);
   const [activeTab, setActiveTab] = useState<'form' | 'history'>('form');
+  const idempotencyKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -86,11 +97,17 @@ export function QuoteModal({
     if (Object.keys(validation).length > 0) {
       setErrors(validation);
       setSubmitError(null);
+      setFailedPayload(null);
       return;
+    }
+
+    if (!idempotencyKeyRef.current) {
+      idempotencyKeyRef.current = generateIdempotencyKey();
     }
 
     setErrors({});
     setSubmitError(null);
+    setFailedPayload(null);
     setIsSubmitting(true);
 
     try {
@@ -102,18 +119,27 @@ export function QuoteModal({
         fallbackFilmType: filmType,
         fallbackUrgency: urgency,
         fallbackTotalUah: totalUah,
+        idempotencyKey: idempotencyKeyRef.current,
       });
 
       const result = await submitOrderRequest(payload, {
         artworkFiles: brief?.artworkFiles,
+        mockupFiles: brief?.mockupFiles,
       });
 
       if (!result.ok) {
         if (result.fieldErrors) setErrors(result.fieldErrors);
         setSubmitError(result.error);
+        setFailedPayload(payload);
+        // On 4xx validation error, reset idempotency key so edited data generates a new key
+        if (result.statusCode && result.statusCode >= 400 && result.statusCode < 500 && result.statusCode !== 409) {
+          idempotencyKeyRef.current = null;
+        }
         return;
       }
 
+      idempotencyKeyRef.current = null;
+      setFailedPayload(null);
       onSubmitOrder(result.order);
       setSubmittedOrder(result.order);
       setCityOrBrand('');
@@ -126,11 +152,26 @@ export function QuoteModal({
     }
   };
 
+  const handleSaveLocalDraft = () => {
+    if (!failedPayload || isSubmitting) return;
+    const localOrder = payloadToOrderRecord(failedPayload, {
+      status: 'local-demo',
+      source: 'local-demo',
+    });
+    onSubmitOrder(localOrder);
+    setSubmittedOrder(localOrder);
+    setFailedPayload(null);
+    setSubmitError(null);
+    idempotencyKeyRef.current = null;
+  };
+
   const resetAndClose = () => {
     if (isSubmitting) return;
     setSubmittedOrder(null);
     setErrors({});
     setSubmitError(null);
+    setFailedPayload(null);
+    idempotencyKeyRef.current = null;
     setActiveTab('form');
     onClose();
   };
@@ -224,7 +265,7 @@ export function QuoteModal({
                         : `${ord.email} · ${ord.itemsCount} шт`}
                     </p>
                     <p className="text-[11px] font-mono text-[#5D6169]">
-                      {ord.createdAt} · {ord.status === 'local-demo' ? 'локальна заявка' : 'передано в обробку'}
+                      {ord.createdAt} · {getOrderStatusLabel(ord)}
                     </p>
                   </div>
                 ))}
@@ -235,10 +276,22 @@ export function QuoteModal({
               <CheckCircle2 className="w-12 h-12 text-[#F5F5F7]" aria-hidden="true" />
               <div>
                 <h3 className="text-xl font-bold text-[#F5F5F7]">
-                  Замовлення {submittedOrder.id} прийнято
+                  {submittedOrder.status === 'local-demo'
+                    ? `Чернетку ${submittedOrder.id} збережено локально`
+                    : `Замовлення ${submittedOrder.id} прийнято`}
                 </h3>
                 <p className="text-sm text-[#C2C5CB] mt-2 max-w-md">
-                  Дякуємо, <span className="font-semibold text-[#F5F5F7]">{submittedOrder.contactName}</span>.
+                  {submittedOrder.status === 'local-demo' ? (
+                    'Заявка збережена лише у цьому браузері та не відправлена на сервер.'
+                  ) : submittedOrder.serverStatus === 'TG_FAILED' ? (
+                    <>
+                      Дякуємо, <span className="font-semibold text-[#F5F5F7]">{submittedOrder.contactName}</span>. Замовлення зафіксоване в системі, менеджер зв’яжеться з вами найближчим часом.
+                    </>
+                  ) : (
+                    <>
+                      Дякуємо, <span className="font-semibold text-[#F5F5F7]">{submittedOrder.contactName}</span>. Замовлення передано в роботу.
+                    </>
+                  )}
                 </p>
               </div>
               <div className="w-full bg-[#060708]/75 border border-[rgba(245,245,247,0.14)] rounded-xl p-4 text-left text-xs font-mono tabular-nums flex flex-col gap-1.5 text-[#C2C5CB] shadow-[inset_0_1px_4px_rgba(0,0,0,0.7)]">
@@ -265,13 +318,33 @@ export function QuoteModal({
             </div>
           ) : (
             <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+              {!brief && !submitError && (
+                <div className="flex items-start gap-2 rounded-xl border border-[rgba(245,245,247,0.2)] bg-[rgba(245,245,247,0.04)] px-3.5 py-2.5 text-xs text-[#C2C5CB]">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#F5F5F7]" aria-hidden="true" />
+                  <span>Для відправки на сервер спочатку додайте хоча б один макет у конструкторі та натисніть «Оформити замовлення».</span>
+                </div>
+              )}
+
               {submitError && (
                 <div
                   role="alert"
-                  className="flex items-start gap-2 rounded-xl border border-[rgba(245,245,247,0.35)] bg-[rgba(245,245,247,0.08)] px-3.5 py-2.5 text-xs text-[#F5F5F7]"
+                  className="flex flex-col gap-2.5 rounded-xl border border-[rgba(245,245,247,0.35)] bg-[rgba(245,245,247,0.08)] px-3.5 py-3 text-xs text-[#F5F5F7]"
                 >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-                  <span>{submitError}</span>
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                    <span>{submitError}</span>
+                  </div>
+                  {failedPayload && (
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={handleSaveLocalDraft}
+                        className="text-[11px] font-semibold underline underline-offset-4 text-[#C2C5CB] hover:text-[#F5F5F7] cursor-pointer"
+                      >
+                        Зберегти чернетку локально
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 

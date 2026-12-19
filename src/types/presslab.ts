@@ -159,6 +159,8 @@ export interface PrintBriefPayload {
   };
   /** Live File references ready for FormData upload (never serialized to JSON/localStorage). */
   artworkFiles?: Partial<Record<GarmentSide, File>>;
+  /** Optional rendered garment preview mockups (`mockup_front`, `mockup_back`) for FormData upload. */
+  mockupFiles?: Partial<Record<GarmentSide, File>>;
 }
 
 export interface OrderCustomerContact {
@@ -220,6 +222,8 @@ export interface OrderRecord {
     back: ArtworkPrintSpec | null;
   };
   pricing?: OrderPricingEstimate;
+  /** Authoritative delivery status returned by /api/orders ('SENT' | 'TG_FAILED'). */
+  serverStatus?: 'SENT' | 'TG_FAILED';
 }
 
 export type OrderSubmitResult =
@@ -227,6 +231,7 @@ export type OrderSubmitResult =
       ok: true;
       order: OrderRecord;
       mode: 'api' | 'local-demo';
+      serverStatus?: 'SENT' | 'TG_FAILED';
     }
   | {
       ok: false;
