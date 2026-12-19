@@ -303,7 +303,8 @@ async function postSheetsWebhook(
 
   const secret = typeof env.SHEETS_WEBHOOK_SECRET === 'string' ? env.SHEETS_WEBHOOK_SECRET.trim() : '';
   const timeoutMs = options?.timeoutMs ?? DEFAULT_SHEETS_TIMEOUT_MS;
-  const fetchFn = options?.fetchImpl ?? fetch;
+  const fetchFn: typeof fetch =
+    options?.fetchImpl ?? ((...args) => globalThis.fetch(...args));
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
 

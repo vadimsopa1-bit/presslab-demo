@@ -176,3 +176,32 @@ test('sendOrderToTelegram redacts bot token on failures and handles missing env'
     assert.equal(failRes.error.includes('[redacted]'), true);
   }
 });
+
+test('sendOrderToTelegram invokes globalThis.fetch with correct this binding when fetchImpl is omitted', async () => {
+  const { order, pricing } = makeOrderAndPricing(700);
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+
+  globalThis.fetch = async function (this: unknown) {
+    if (this !== globalThis) {
+      throw new TypeError('Illegal invocation: function called with incorrect this reference.');
+    }
+    calls += 1;
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 77 } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } as typeof fetch;
+
+  try {
+    const res = await sendOrderToTelegram(
+      { TELEGRAM_BOT_TOKEN: '123:test', TELEGRAM_CHAT_ID: '-1001' },
+      { orderId: 'PL-BIND1', order, pricing }
+    );
+    assert.equal(res.ok, true);
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+

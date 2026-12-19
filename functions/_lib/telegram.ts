@@ -321,7 +321,8 @@ export async function sendOrderToTelegram(
   }
 
   const botBaseUrl = `${TELEGRAM_API_ORIGIN}/bot${token}`;
-  const fetchFn = input.fetchImpl ?? fetch;
+  const fetchFn: typeof fetch =
+    input.fetchImpl ?? ((...args) => globalThis.fetch(...args));
   const maxDocBytes = input.maxDocumentBytes ?? DEFAULT_TELEGRAM_MAX_DOC_BYTES;
   const textTimeoutMs = input.textTimeoutMs ?? DEFAULT_TELEGRAM_TEXT_TIMEOUT_MS;
   const fileTimeoutMs = input.fileTimeoutMs ?? DEFAULT_TELEGRAM_FILE_TIMEOUT_MS;
