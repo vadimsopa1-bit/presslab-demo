@@ -385,11 +385,14 @@ export async function appendPendingOrder(
     return { ok: false, error: 'Не вказано orderId для запису у Google Sheets.' };
   }
 
+  const serializedRow = serializePendingRow({ ...row, status: 'PENDING' });
+
   return postSheetsWebhook(
     env,
     {
       action: 'append_pending',
-      row: serializePendingRow({ ...row, status: 'PENDING' }),
+      order_id: serializedRow.order_id,
+      row: serializedRow,
     },
     options
   );

@@ -114,6 +114,7 @@ test('appendPendingOrder sends PENDING status, pricing mismatch flag, processing
   assert.equal(res.ok, true);
   assert.equal(capturedUrl.includes('super-secret-xyz'), false);
   assert.equal(capturedBody.action, 'append_pending');
+  assert.equal(capturedBody.order_id, 'PL-SHEET01');
   assert.equal(capturedBody.secret, 'super-secret-xyz');
   const sentRow = capturedBody.row as Record<string, unknown>;
   assert.equal(sentRow.status, 'PENDING');
