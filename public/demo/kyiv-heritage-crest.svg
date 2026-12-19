@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600" width="600" height="600">
+  <rect x="24" y="24" width="552" height="552" rx="18" fill="#14171C" stroke="#E8EAEF" stroke-width="10"/>
+  <rect x="46" y="46" width="508" height="508" rx="10" fill="none" stroke="#3B82F6" stroke-width="3" stroke-dasharray="10 8"/>
+  <circle cx="300" cy="245" r="108" fill="none" stroke="#FFFFFF" stroke-width="14"/>
+  <path d="M210 245 L300 130 L390 245 L300 360 Z" fill="none" stroke="#3B82F6" stroke-width="10" stroke-linejoin="round"/>
+  <circle cx="300" cy="245" r="26" fill="#FFFFFF"/>
+  <path d="M192 245 H408" stroke="#FFFFFF" stroke-width="6"/>
+  <text x="300" y="438" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="60" letter-spacing="8" fill="#FFFFFF">KYIV ATELIER</text>
+  <text x="300" y="492" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="600" font-size="26" letter-spacing="10" fill="#93C5FD">EST. 1994 · TEXTILE</text>
+</svg>

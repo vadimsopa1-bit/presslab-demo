@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 680" width="560" height="680">
+  <rect x="24" y="24" width="512" height="632" rx="256" fill="#FFFFFF" stroke="#18181B" stroke-width="14"/>
+  <rect x="46" y="46" width="468" height="588" rx="234" fill="none" stroke="#18181B" stroke-width="4"/>
+  <path d="M280 120 C210 185 180 265 280 355 C380 265 350 185 280 120 Z" fill="#D97706"/>
+  <path d="M280 140 C268 205 292 260 280 335" fill="none" stroke="#FFFFFF" stroke-width="9" stroke-linecap="round"/>
+  <path d="M165 315 C195 270 235 280 250 325" fill="none" stroke="#18181B" stroke-width="8" stroke-linecap="round"/>
+  <path d="M395 315 C365 270 325 280 310 325" fill="none" stroke="#18181B" stroke-width="8" stroke-linecap="round"/>
+  <line x1="120" y1="398" x2="440" y2="398" stroke="#18181B" stroke-width="6"/>
+  <text x="280" y="472" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="58" fill="#18181B">ROAST &amp; PRESS</text>
+  <text x="280" y="518" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="600" font-size="22" letter-spacing="8" fill="#52525B">SMALL BATCH COFFEE</text>
+  <text x="280" y="568" text-anchor="middle" font-family="Courier New, monospace" font-weight="700" font-size="20" letter-spacing="4" fill="#D97706">LVIV · 2026</text>
+</svg>

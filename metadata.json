@@ -1,0 +1,6 @@
+{
+  "name": "PRESSLAB // DEMO",
+  "description": "Інтерактивне B2B-демо платформи для друкарень DTF та мерчу: розкладка на рулон, перевірка DPI, прев'ю на одязі та калькулятор тиражу.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

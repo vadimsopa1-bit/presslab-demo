@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="uk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PRESSLAB — DTF-принти без браку</title>
+    <meta
+      name="description"
+      content="Завантаж файл, перевір DPI, подивись посадку на футболці чи худі та замов якісний DTF-друк онлайн."
+    />
+    <meta property="og:title" content="PRESSLAB — DTF-принти без браку" />
+    <meta
+      property="og:description"
+      content="Конструктор DTF-принтів із перевіркою якості 300 DPI, прев'ю на одязі та швидким оформленням замовлення."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script>
+      try {
+        var t = localStorage.getItem('presslab_theme_v1');
+        var mode = t === 'light' ? 'light' : 'dark';
+        document.documentElement.dataset.theme = mode;
+        document.documentElement.style.colorScheme = mode;
+      } catch (e) {}
+    </script>
+  </head>
+  <body class="antialiased pl-body-theme">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

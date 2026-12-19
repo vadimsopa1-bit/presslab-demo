@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500" width="600" height="500">
+  <polygon points="300,26 566,186 486,474 114,474 34,186" fill="#166534" stroke="#F8FAFC" stroke-width="12" stroke-linejoin="round"/>
+  <polygon points="300,64 522,196 456,438 144,438 78,196" fill="none" stroke="#BBF7D0" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M126 320 L226 178 L294 268 L354 156 L474 320 Z" fill="#F8FAFC"/>
+  <path d="M226 178 L256 218 L206 232 Z" fill="#166534"/>
+  <path d="M354 156 L388 214 L328 214 Z" fill="#166534"/>
+  <circle cx="192" cy="146" r="24" fill="#FBBF24"/>
+  <text x="300" y="380" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="52" letter-spacing="4" fill="#FFFFFF">CARPATHIA</text>
+  <text x="300" y="418" text-anchor="middle" font-family="Courier New, monospace" font-weight="700" font-size="20" letter-spacing="8" fill="#BBF7D0">ALPINE CLUB · 2061M</text>
+</svg>
