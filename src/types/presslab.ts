@@ -108,6 +108,8 @@ export interface ArtworkPrintSpec {
   knockout: ArtworkKnockoutSpec;
   vignette: ArtworkVignetteSpec;
   upscale: ArtworkUpscaleSpec;
+  /** True when the uploaded artwork file was rendered with editor effects (lossless PNG with alpha). */
+  processed?: boolean;
 }
 
 export interface OrderGarmentSpec {

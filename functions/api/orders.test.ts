@@ -450,3 +450,82 @@ test('POST /api/orders returns 409 for IN_PROGRESS lock and releases lock on She
   assert.equal(retryJson.ok, true);
   assert.equal(retryJson.status, 'SENT');
 });
+
+test('POST /api/orders rejects JPEG when processed artwork requires alpha transparency', async () => {
+  const env: Env = {
+    ALLOWED_ORIGIN: 'https://presslab.ua',
+    SHEETS_WEBHOOK_URL: 'https://script.google.com/macros/s/demo/exec',
+    TELEGRAM_BOT_TOKEN: '123:bot',
+    TELEGRAM_CHAT_ID: '-100999',
+  };
+
+  const form = new FormData();
+  form.append(
+    'payload',
+    JSON.stringify({
+      schemaVersion: 1,
+      clientOrderId: 'PL-ALPHA1',
+      idempotencyKey: 'idem-alpha-check-01',
+      createdAtIso: '2026-12-19T12:00:00.000Z',
+      source: 'presslab-web',
+      customer: {
+        contactName: 'Марія',
+        email: 'maria@example.ua',
+        phone: '+380671112233',
+        deliveryOrCity: 'Київ',
+        comment: '',
+      },
+      garment: {
+        type: 'tshirt',
+        blankColor: 'black',
+        size: 'M',
+      },
+      prints: {
+        front: {
+          side: 'front',
+          fileName: 'photo_edited.jpg',
+          mimeType: 'image/jpeg',
+          sizeBytes: 16,
+          isVector: false,
+          widthMm: 220,
+          heightMm: 260,
+          dpi: 250,
+          status: 'OK',
+          knockout: {
+            enabled: true,
+            tolerance: 24,
+            softness: 12,
+            strength: 100,
+            knockedOutPct: 30,
+          },
+          processed: true,
+        },
+        back: null,
+      },
+      pricing: { currency: 'UAH', quantity: 1, totalUah: 600 },
+    })
+  );
+
+  // Valid JPEG magic bytes (FF D8 FF E0)
+  const jpegBytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]);
+  form.append('artwork_front', new File([jpegBytes], 'photo_edited.jpg', { type: 'image/jpeg' }));
+
+  const res = await handleOrderRequest(
+    new Request('https://presslab.ua/api/orders', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://presslab.ua',
+        'Idempotency-Key': 'idem-alpha-check-01',
+        'CF-Connecting-IP': '198.51.100.77',
+      },
+      body: form,
+    }),
+    env
+  );
+
+  assert.equal(res.status, 400);
+  const body = (await res.json()) as { ok: boolean; code?: string };
+  assert.equal(body.ok, false);
+  assert.equal(body.code, 'processed_requires_alpha');
+});
+

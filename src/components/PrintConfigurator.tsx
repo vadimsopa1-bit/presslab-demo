@@ -1448,21 +1448,60 @@ export function PrintConfigurator({
     onSyncMeters?.(meters);
   };
 
-  const buildSidePrintSpec = (side: ShirtSide): ArtworkPrintSpec | null => {
+  const needsSideProcessing = (editor: PrintEditorState): boolean =>
+    Boolean(
+      (editor.knockout.enabled && editor.knockout.strength > 0) ||
+        (editor.vignette.shape !== 'off' && editor.vignette.strength > 0) ||
+        (editor.upscale.factor > 1 && editor.upscale.engine === 'classic') ||
+        editor.bgRemove.mode === 'black' ||
+        editor.bgRemove.mode === 'white' ||
+        editor.bgRemove.mode === 'custom'
+    );
+
+  const buildEditedPrintFileName = (rawName: string): string => {
+    const clean = (rawName || 'print.png').trim();
+    const dotIdx = clean.lastIndexOf('.');
+    const base = dotIdx > 0 ? clean.slice(0, dotIdx) : clean;
+    const normalized = base.replace(/_edited$/i, '') || 'print';
+    return `${normalized}_edited.png`;
+  };
+
+  const canvasToPngBlob = (canvas: HTMLCanvasElement): Promise<Blob | null> =>
+    new Promise((resolve) => {
+      try {
+        canvas.toBlob((blob) => resolve(blob), 'image/png');
+      } catch {
+        resolve(null);
+      }
+    });
+
+  const buildSidePrintSpec = (
+    side: ShirtSide,
+    overrides?: {
+      fileName?: string;
+      mimeType?: string;
+      sizeBytes?: number;
+      isVector?: boolean;
+      effectiveW?: number;
+      effectiveH?: number;
+      knockedOutPct?: number;
+      processed?: boolean;
+    }
+  ): ArtworkPrintSpec | null => {
     const s = sides[side];
     if (!s.artwork) return null;
     const m = side === 'front' ? frontMetrics : backMetrics;
     const d = side === 'front' ? frontDpi : backDpi;
     return {
       side,
-      fileName: s.artwork.label,
-      mimeType: s.artwork.mimeType,
-      sizeBytes: s.artwork.sizeBytes,
-      isVector: s.artwork.isVector,
+      fileName: overrides?.fileName ?? s.artwork.label,
+      mimeType: overrides?.mimeType ?? s.artwork.mimeType,
+      sizeBytes: overrides?.sizeBytes ?? s.artwork.sizeBytes,
+      isVector: overrides?.isVector ?? s.artwork.isVector,
       naturalPxW: s.artwork.natW,
       naturalPxH: s.artwork.natH,
-      effectivePxW: s.effectiveW || s.artwork.natW,
-      effectivePxH: s.effectiveH || s.artwork.natH,
+      effectivePxW: overrides?.effectiveW ?? (s.effectiveW || s.artwork.natW),
+      effectivePxH: overrides?.effectiveH ?? (s.effectiveH || s.artwork.natH),
       widthMm: m.widthMm,
       heightMm: m.heightMm,
       rotationDeg: s.transform.rotationDeg,
@@ -1477,7 +1516,7 @@ export function PrintConfigurator({
         tolerance: s.editor.knockout.tolerance,
         softness: s.editor.knockout.softness,
         strength: s.editor.knockout.strength,
-        knockedOutPct: s.knockoutPct,
+        knockedOutPct: overrides?.knockedOutPct ?? s.knockoutPct,
       },
       vignette: {
         shape: s.editor.vignette.shape,
@@ -1489,15 +1528,86 @@ export function PrintConfigurator({
         sharpness: s.editor.upscale.sharpness,
         engine: s.editor.upscale.engine,
       },
+      processed: Boolean(overrides?.processed),
     };
   };
 
-  const handleOpenLeadFromBrief = () => {
+  const handleOpenLeadFromBrief = async () => {
     const meters = Math.max(0.5, Number((((curMetrics.heightMm * (hasBothPrints ? 2 : 1)) * selectedQty) / 1000).toFixed(1)));
     const sidesText = hasBothPrints ? 'Перед + Зад' : activeSide === 'front' ? 'Перед' : 'Зад';
     const artworkFiles: Partial<Record<GarmentSide, File>> = {};
-    if (artworkFilesRef.current.front) artworkFiles.front = artworkFilesRef.current.front;
-    if (artworkFilesRef.current.back) artworkFiles.back = artworkFilesRef.current.back;
+    const sideSpecOverrides: Partial<Record<GarmentSide, Parameters<typeof buildSidePrintSpec>[1]>> = {};
+
+    const MAX_EXPORT_PNG_DIM = 4096;
+    const FALLBACK_EXPORT_PNG_DIM = 2400;
+    const MAX_EXPORT_PNG_BYTES = 24 * 1024 * 1024;
+
+    setUploadError(null);
+
+    for (const side of ['front', 'back'] as const) {
+      const s = sidesRef.current[side];
+      if (!s.artwork) continue;
+
+      if (needsSideProcessing(s.editor)) {
+        const img = sourceArtImgsRef.current[side];
+        if (!img || !img.complete || img.naturalWidth <= 0) {
+          setUploadError(
+            `Не вдалося підготувати оброблений макет (${side === 'front' ? 'перед' : 'спина'}). Спробуйте перезавантажити файл.`
+          );
+          return;
+        }
+
+        try {
+          const targetDim = Math.max(MAX_EXPORT_PNG_DIM, img.naturalWidth, img.naturalHeight);
+          let rendered = renderEditedPrintCanvas(img, s.editor, targetDim, {
+            garmentHex: blankColor.hex,
+          });
+          let blob = await canvasToPngBlob(rendered.canvas);
+
+          // If a very large lossless PNG exceeds upload ceiling, re-render at 2400px (still PNG with alpha, never JPEG)
+          if (blob && blob.size > MAX_EXPORT_PNG_BYTES) {
+            rendered = renderEditedPrintCanvas(img, s.editor, FALLBACK_EXPORT_PNG_DIM, {
+              garmentHex: blankColor.hex,
+            });
+            blob = await canvasToPngBlob(rendered.canvas);
+          }
+
+          if (!blob || blob.size === 0) {
+            throw new Error('empty_png_blob');
+          }
+          if (blob.size > 25 * 1024 * 1024) {
+            setUploadError(
+              `Оброблений PNG (${side === 'front' ? 'перед' : 'спина'}) перевищує ліміт 25 МБ.`
+            );
+            return;
+          }
+
+          const editedName = buildEditedPrintFileName(s.artwork.label);
+          const editedFile = new File([blob], editedName, { type: 'image/png' });
+          artworkFiles[side] = editedFile;
+          sideSpecOverrides[side] = {
+            fileName: editedName,
+            mimeType: 'image/png',
+            sizeBytes: editedFile.size,
+            isVector: false,
+            effectiveW: rendered.effectiveW,
+            effectiveH: rendered.effectiveH,
+            knockedOutPct: rendered.knockedOutPct,
+            processed: true,
+          };
+        } catch {
+          setUploadError(
+            `Не вдалося відрендерити оброблений макет (${side === 'front' ? 'перед' : 'спина'}). Оформлення зупинено, щоб не відправити сирий файл.`
+          );
+          return;
+        }
+      } else {
+        if (artworkFilesRef.current[side]) {
+          artworkFiles[side] = artworkFilesRef.current[side]!;
+        }
+        sideSpecOverrides[side] = { processed: false };
+      }
+    }
 
     const mockupFiles: Partial<Record<GarmentSide, File>> = {};
     const mockupDataUrl = curSideState.artwork ? buildMockupPngDataUrl() : '';
@@ -1541,8 +1651,8 @@ export function PrintConfigurator({
       status: curDpi.status,
       totalUah: activePrice.totalUah,
       prints: {
-        front: buildSidePrintSpec('front'),
-        back: buildSidePrintSpec('back'),
+        front: buildSidePrintSpec('front', sideSpecOverrides.front),
+        back: buildSidePrintSpec('back', sideSpecOverrides.back),
       },
       artworkFiles,
       mockupFiles,

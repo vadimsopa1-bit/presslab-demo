@@ -161,6 +161,10 @@ function parseArtworkPrintSpec(
     };
   }
 
+  if (typeof raw.processed === 'boolean') {
+    spec.processed = raw.processed;
+  }
+
   return spec;
 }
 

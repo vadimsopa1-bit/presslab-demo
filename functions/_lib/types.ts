@@ -127,6 +127,8 @@ export interface ArtworkPrintPayload {
   knockout?: ArtworkKnockoutPayload;
   vignette?: ArtworkVignettePayload;
   upscale?: ArtworkUpscalePayload;
+  /** True when the uploaded artwork file was rendered with editor effects (lossless PNG/WebP with alpha). */
+  processed?: boolean;
 }
 
 export interface OrderCustomerPayload {

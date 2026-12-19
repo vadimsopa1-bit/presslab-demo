@@ -83,6 +83,21 @@ function isSafeHttpUrl(rawUrl: string | null | undefined): rawUrl is string {
   }
 }
 
+export function hasRequestedEdits(print: ArtworkPrintPayload | null): boolean {
+  if (!print) return false;
+  if (print.knockout?.enabled && print.knockout.strength > 0) return true;
+  if (print.vignette && print.vignette.shape !== 'off' && print.vignette.strength > 0) return true;
+  if (print.upscale && print.upscale.factor > 1 && print.upscale.engine === 'classic') return true;
+  return false;
+}
+
+export function getPrintFileStatusBadge(
+  print: ArtworkPrintPayload | null
+): 'EDITED' | 'RAW_UNPROCESSED' | 'ORIGINAL' {
+  if (!hasRequestedEdits(print)) return 'ORIGINAL';
+  return print?.processed === true ? 'EDITED' : 'RAW_UNPROCESSED';
+}
+
 function formatPrintSpecsHtml(label: string, print: ArtworkPrintPayload | null): string | null {
   if (!print) return null;
   const mods: string[] = [];
@@ -94,10 +109,18 @@ function formatPrintSpecsHtml(label: string, print: ArtworkPrintPayload | null):
     mods.push(`апскейл ${print.upscale.factor}x`);
   }
 
+  const badge = getPrintFileStatusBadge(print);
+  const badgeHtml =
+    badge === 'EDITED'
+      ? ' [EDITED PNG]'
+      : badge === 'RAW_UNPROCESSED'
+        ? ' <b>[RAW / НЕ ОБРОБЛЕНО]</b>'
+        : '';
+
   const sizeInfo = `${print.widthMm}×${print.heightMm} мм`;
   const dpiInfo = `${print.dpi} DPI (${escapeHtml(print.status)})`;
   const modsLine = mods.length > 0 ? ` · ${mods.join(', ')}` : '';
-  return `• <b>${label}:</b> ${escapeHtml(print.fileName)} — ${sizeInfo}, ${dpiInfo}${modsLine}`;
+  return `• <b>${label}:</b> ${escapeHtml(print.fileName)}${badgeHtml} — ${sizeInfo}, ${dpiInfo}${modsLine}`;
 }
 
 export function formatOrderCardHtml(params: {
@@ -358,9 +381,17 @@ export async function sendOrderToTelegram(
   for (const side of ['front', 'back'] as const) {
     const item = input.printFiles?.[side];
     if (!item) continue;
+    const baseLabel = side === 'front' ? 'Макет для друку (ПЕРЕД)' : 'Макет для друку (СПИНА)';
+    const badge = getPrintFileStatusBadge(input.order.prints[side]);
+    const label =
+      badge === 'EDITED'
+        ? `${baseLabel} [EDITED PNG]`
+        : badge === 'RAW_UNPROCESSED'
+          ? `${baseLabel} ⚠️ [RAW / НЕ ОБРОБЛЕНО]`
+          : baseLabel;
     queue.push({
       key: `print_${side}`,
-      label: side === 'front' ? 'Макет для друку (ПЕРЕД)' : 'Макет для друку (СПИНА)',
+      label,
       item,
     });
   }

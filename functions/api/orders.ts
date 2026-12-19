@@ -11,6 +11,7 @@ import {
   type SheetsRequestOptions,
 } from '../_lib/sheets';
 import {
+  hasRequestedEdits,
   sendOrderToTelegram,
   type TelegramUploadFile,
 } from '../_lib/telegram';
@@ -516,6 +517,25 @@ export async function handleOrderRequest(
           ok: false,
           error: `${spec.fieldName}: ${verified.message}`,
           code: verified.code,
+        },
+        400,
+        originCheck.corsOrigin
+      );
+    }
+
+    const printSpec = order.prints[spec.side];
+    if (
+      spec.kind === 'artwork' &&
+      printSpec?.processed === true &&
+      hasRequestedEdits(printSpec) &&
+      verified.info.mimeType !== 'image/png' &&
+      verified.info.mimeType !== 'image/webp'
+    ) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: `${spec.fieldName}: оброблений макет із прозорістю має бути у форматі PNG або WebP (не JPEG).`,
+          code: 'processed_requires_alpha',
         },
         400,
         originCheck.corsOrigin

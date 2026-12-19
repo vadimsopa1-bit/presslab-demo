@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeHtml, formatOrderCardHtml, sendOrderToTelegram } from './telegram';
+import {
+  escapeHtml,
+  formatOrderCardHtml,
+  getPrintFileStatusBadge,
+  hasRequestedEdits,
+  sendOrderToTelegram,
+} from './telegram';
 import { calculateServerPricing, validateOrderPayload } from './pricing';
 
 function makeOrderAndPricing(clientTotalUah = 700) {
@@ -204,4 +210,96 @@ test('sendOrderToTelegram invokes globalThis.fetch with correct this binding whe
     globalThis.fetch = originalFetch;
   }
 });
+
+test('hasRequestedEdits and Telegram captions distinguish [EDITED PNG] from [RAW / НЕ ОБРОБЛЕНО]', async () => {
+  const { order, pricing } = makeOrderAndPricing(700);
+  const baseFront = order.prints.front!;
+
+  const editedOrder = {
+    ...order,
+    prints: {
+      front: {
+        ...baseFront,
+        fileName: 'hero_edited.png',
+        knockout: { enabled: true, tolerance: 24, softness: 12, strength: 100, knockedOutPct: 35 },
+        processed: true,
+      },
+      back: null,
+    },
+  };
+  assert.equal(hasRequestedEdits(editedOrder.prints.front), true);
+  assert.equal(getPrintFileStatusBadge(editedOrder.prints.front), 'EDITED');
+
+  const rawEditedOrder = {
+    ...order,
+    prints: {
+      front: {
+        ...baseFront,
+        fileName: 'hero.png',
+        knockout: { enabled: true, tolerance: 24, softness: 12, strength: 100, knockedOutPct: 0 },
+        processed: false,
+      },
+      back: null,
+    },
+  };
+  assert.equal(getPrintFileStatusBadge(rawEditedOrder.prints.front), 'RAW_UNPROCESSED');
+
+  assert.ok(
+    formatOrderCardHtml({ orderId: 'PL-ED1', order: editedOrder, pricing }).includes('[EDITED PNG]')
+  );
+  assert.ok(
+    formatOrderCardHtml({ orderId: 'PL-RAW1', order: rawEditedOrder, pricing }).includes(
+      '[RAW / НЕ ОБРОБЛЕНО]'
+    )
+  );
+
+  const captions: string[] = [];
+  const mockFetch: typeof fetch = async (_url, init) => {
+    if (init?.body instanceof FormData) {
+      captions.push(String(init.body.get('caption') ?? ''));
+    }
+    return new Response(
+      JSON.stringify({ ok: true, result: { message_id: 10, document: { file_id: 'doc-x' } } }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    );
+  };
+
+  await sendOrderToTelegram(
+    { TELEGRAM_BOT_TOKEN: '123:test', TELEGRAM_CHAT_ID: '-1001' },
+    {
+      orderId: 'PL-ED1',
+      order: editedOrder,
+      pricing,
+      printFiles: {
+        front: {
+          bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          fileName: 'hero_edited.png',
+          mimeType: 'image/png',
+        },
+      },
+      fetchImpl: mockFetch,
+    }
+  );
+  assert.ok(captions[0]?.includes('[EDITED PNG]'));
+
+  captions.length = 0;
+  await sendOrderToTelegram(
+    { TELEGRAM_BOT_TOKEN: '123:test', TELEGRAM_CHAT_ID: '-1001' },
+    {
+      orderId: 'PL-RAW1',
+      order: rawEditedOrder,
+      pricing,
+      printFiles: {
+        front: {
+          bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          fileName: 'hero.png',
+          mimeType: 'image/png',
+        },
+      },
+      fetchImpl: mockFetch,
+    }
+  );
+  assert.ok(captions[0]?.includes('[RAW / НЕ ОБРОБЛЕНО]'));
+});
+
 
