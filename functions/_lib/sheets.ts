@@ -52,8 +52,11 @@ export type SheetsResult =
   | {
       ok: false;
       error: string;
+      code?: string;
       statusCode?: number;
     };
+
+const SAFE_ERROR_CODE_PATTERN = /^[a-z][a-z0-9_:-]{1,63}$/i;
 
 function scrubSecrets(message: string, secrets: Array<string | undefined>): string {
   let clean = message;
@@ -63,6 +66,19 @@ function scrubSecrets(message: string, secrets: Array<string | undefined>): stri
     }
   }
   return clean.slice(0, MAX_ERROR_LENGTH);
+}
+
+function toSafeWebhookErrorCode(
+  rawError: unknown,
+  secrets: Array<string | undefined>
+): string {
+  if (typeof rawError !== 'string') return 'sheets_rejected';
+  const trimmed = rawError.trim();
+  if (!trimmed) return 'sheets_rejected';
+  const scrubbed = scrubSecrets(trimmed, secrets);
+  if (scrubbed !== trimmed) return 'sheets_rejected';
+  if (!SAFE_ERROR_CODE_PATTERN.test(scrubbed)) return 'sheets_rejected';
+  return scrubbed.toLowerCase();
 }
 
 /**
@@ -280,6 +296,7 @@ async function postSheetsWebhook(
   if (!webhookUrl) {
     return {
       ok: false,
+      code: 'bad_webhook_url',
       error: 'Webhook Google Sheets не налаштовано або він має некоректний HTTPS-формат.',
     };
   }
@@ -295,6 +312,7 @@ async function postSheetsWebhook(
   try {
     const response = await fetchFn(webhookUrl.toString(), {
       method: 'POST',
+      redirect: 'follow',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',
@@ -306,6 +324,7 @@ async function postSheetsWebhook(
     if (!response.ok) {
       return {
         ok: false,
+        code: `http_${response.status}`,
         statusCode: response.status,
         error: `Google Sheets webhook повернув HTTP ${response.status}.`,
       };
@@ -317,12 +336,14 @@ async function postSheetsWebhook(
       try {
         const json = (await response.json()) as { ok?: unknown; error?: unknown };
         if (json.ok === false) {
+          const secrets = [secret, env.SHEETS_WEBHOOK_URL];
           const safeMsg =
             typeof json.error === 'string' && json.error.trim()
-              ? scrubSecrets(json.error.trim(), [secret, env.SHEETS_WEBHOOK_URL])
+              ? scrubSecrets(json.error.trim(), secrets)
               : 'Google Sheets webhook відхилив операцію.';
           return {
             ok: false,
+            code: toSafeWebhookErrorCode(json.error, secrets),
             statusCode: response.status,
             error: safeMsg,
           };
@@ -337,12 +358,14 @@ async function postSheetsWebhook(
     if (err instanceof DOMException && err.name === 'AbortError') {
       return {
         ok: false,
+        code: 'timeout',
         error: 'Таймаут запиту до Google Sheets webhook.',
       };
     }
     const rawMsg = err instanceof Error ? err.message : 'Помилка мережі при зверненні до Google Sheets.';
     return {
       ok: false,
+      code: 'network_error',
       error: scrubSecrets(rawMsg, [secret, env.SHEETS_WEBHOOK_URL]),
     };
   } finally {

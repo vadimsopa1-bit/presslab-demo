@@ -560,9 +560,19 @@ export async function handleOrderRequest(
   });
   const sheetsPendingRes = await appendPendingOrder(env, pendingRow, sheetsOpts);
   if (!sheetsPendingRes.ok) {
+    console.error('[orders] sheets append_pending failed', {
+      orderId,
+      code: sheetsPendingRes.code ?? 'sheets_rejected',
+      statusCode: sheetsPendingRes.statusCode ?? null,
+      error: sheetsPendingRes.error,
+    });
     await deleteIdempotencyRecord(env, idemKey);
     return jsonResponse(
-      { ok: false, error: 'Не вдалося зафіксувати замовлення у таблиці. Спробуйте ще раз.' },
+      {
+        ok: false,
+        error: 'Не вдалося зафіксувати замовлення у таблиці. Спробуйте ще раз.',
+        code: sheetsPendingRes.code ?? 'sheets_rejected',
+      },
       502,
       originCheck.corsOrigin
     );

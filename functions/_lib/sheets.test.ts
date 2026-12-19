@@ -223,5 +223,49 @@ test('appendPendingOrder handles request timeout cleanly', async () => {
   assert.equal(res.ok, false);
   if (!res.ok) {
     assert.ok(res.error.includes('Таймаут'));
+    assert.equal(res.code, 'timeout');
   }
 });
+
+test('appendPendingOrder returns safe Apps Script error code without leaking secrets', async () => {
+  const { order, pricing } = makeValidatedSample();
+
+  const codeRes = await appendPendingOrder(
+    {
+      SHEETS_WEBHOOK_URL: 'https://script.google.com/macros/s/test/exec',
+      SHEETS_WEBHOOK_SECRET: 'sec-value-123',
+    },
+    buildPendingOrderRow({ orderId: 'PL-ERR1', order, pricing }),
+    {
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ ok: false, error: 'unauthorized' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    }
+  );
+  assert.equal(codeRes.ok, false);
+  if (!codeRes.ok) {
+    assert.equal(codeRes.code, 'unauthorized');
+  }
+
+  const leakRes = await appendPendingOrder(
+    {
+      SHEETS_WEBHOOK_URL: 'https://script.google.com/macros/s/test/exec',
+      SHEETS_WEBHOOK_SECRET: 'sec-value-123',
+    },
+    buildPendingOrderRow({ orderId: 'PL-ERR2', order, pricing }),
+    {
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ ok: false, error: 'sec-value-123' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    }
+  );
+  assert.equal(leakRes.ok, false);
+  if (!leakRes.ok) {
+    assert.equal(leakRes.code, 'sheets_rejected');
+  }
+});
+
