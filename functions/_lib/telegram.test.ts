@@ -302,4 +302,41 @@ test('hasRequestedEdits and Telegram captions distinguish [EDITED PNG] from [RAW
   assert.ok(captions[0]?.includes('[RAW / НЕ ОБРОБЛЕНО]'));
 });
 
+test('formatOrderCardHtml displays escaped delivery details, pickup address, and 50% prepay amount', () => {
+  const { order, pricing } = makeOrderAndPricing(700);
+
+  const npHtml = formatOrderCardHtml({
+    orderId: 'PL-DLV1',
+    order: {
+      ...order,
+      delivery_method: 'np_branch',
+      delivery_details: { city: 'Харків <script>', branchOrLocker: '№24' },
+      payment_method: 'prepay',
+    },
+    pricing,
+  });
+  assert.ok(npHtml.includes('Доставка:'));
+  assert.ok(npHtml.includes('Нова пошта — відділення'));
+  assert.ok(npHtml.includes('Адреса / відділення:'));
+  assert.ok(npHtml.includes('Харків &lt;script&gt;, №24'));
+  assert.equal(npHtml.includes('<script>'), false);
+  assert.ok(npHtml.includes('Оплата:'));
+  assert.ok(npHtml.includes('Передплата 50% (350 грн)'));
+
+  const pickupHtml = formatOrderCardHtml({
+    orderId: 'PL-DLV2',
+    order: {
+      ...order,
+      delivery_method: 'pickup',
+      delivery_details: {},
+      payment_method: 'cod',
+    },
+    pricing,
+  });
+  assert.ok(pickupHtml.includes('Самовивіз (Київ, вул. Січових Стрільців, 42)'));
+  assert.equal(pickupHtml.includes('Адреса / відділення:'), false);
+  assert.ok(pickupHtml.includes('Накладений платіж (післяплата)'));
+});
+
+
 

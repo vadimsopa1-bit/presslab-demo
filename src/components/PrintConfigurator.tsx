@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ChevronDown,
   Crosshair,
   Download,
   ExternalLink,
@@ -9,7 +10,6 @@ import {
   RotateCcw,
   Ruler,
   Sparkles,
-  SunMedium,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -31,7 +31,6 @@ import {
   type GarmentSizeId,
   type GarmentTypeId,
   type PrintZoneId,
-  type RunQuantity,
 } from '../config/workshopConfig';
 import { FREE_4K_UPSCALERS } from '../config/upscalers';
 import {
@@ -74,7 +73,7 @@ export interface PrintConfiguratorProps {
 }
 
 type ShirtSide = GarmentSide;
-type EditorTab = 'knockout' | 'vignette' | 'quality';
+type EditorTab = 'layout' | 'effects' | 'run';
 
 interface NormalizedTransform {
   /** Normalized offset inside safe zone center (-0.8..0.8 typical) */
@@ -169,9 +168,9 @@ const SIDE_TABS: Array<{ id: ShirtSide; label: string }> = [
 ];
 
 const EDITOR_TABS: Array<{ id: EditorTab; label: string }> = [
-  { id: 'knockout', label: 'Тканина' },
-  { id: 'vignette', label: 'Віньєтка' },
-  { id: 'quality', label: 'Якість' },
+  { id: 'layout', label: 'Макет' },
+  { id: 'effects', label: 'Обробка' },
+  { id: 'run', label: 'Тираж' },
 ];
 
 const KNOCKOUT_PRESETS = [
@@ -412,11 +411,15 @@ export function PrintConfigurator({
   const isLightTheme = theme === 'light';
   const [garmentType, setGarmentType] = useState<GarmentTypeId>('tshirt');
   const [activeSide, setActiveSide] = useState<ShirtSide>('front');
-  const [editorTab, setEditorTab] = useState<EditorTab>('knockout');
+  const [editorTab, setEditorTab] = useState<EditorTab>('layout');
+  const [showKnockoutAdvanced, setShowKnockoutAdvanced] = useState(false);
+  const [showExternalUpscalers, setShowExternalUpscalers] = useState(false);
   const [blankColorId, setBlankColorId] = useState<BlankColorId>('black');
   const [selectedSize, setSelectedSize] = useState<GarmentSizeId>('L');
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
-  const [selectedQty, setSelectedQty] = useState<RunQuantity>(1);
+  const [selectedQty, setSelectedQty] = useState<number>(1);
+  const [isCustomQty, setIsCustomQty] = useState(false);
+  const [customQtyInput, setCustomQtyInput] = useState('10');
   const [sides, setSides] = useState<Record<ShirtSide, SideState>>({
     front: DEFAULT_SIDE_STATE(),
     back: DEFAULT_SIDE_STATE(),
@@ -505,7 +508,20 @@ export function PrintConfigurator({
     });
   }, [sides.front, sides.back, layouts.front, layouts.back, hasBothPrints, garmentType]);
 
-  const activePrice = runPricing.find((p) => p.quantity === selectedQty) ?? runPricing[0];
+  const activePrice = useMemo(() => {
+    const preset = runPricing.find((p) => p.quantity === selectedQty);
+    if (preset) return preset;
+    const safeQty = clamp(Math.round(selectedQty || 1), 1, 500);
+    const rawUnit = hasBothPrints ? garmentSpec.twoPrintsPriceUah : garmentSpec.onePrintPriceUah;
+    const discountPct = safeQty >= 20 ? 18 : safeQty >= 5 ? 9 : 0;
+    const unitUah = Math.round(rawUnit * (1 - discountPct / 100));
+    return {
+      quantity: safeQty,
+      unitUah,
+      totalUah: unitUah * safeQty,
+      discountPct,
+    };
+  }, [runPricing, selectedQty, hasBothPrints, garmentSpec]);
 
   const frontMetrics = useMemo(
     () => getSideDrawMetrics(sides.front, layouts.front),
@@ -1340,7 +1356,7 @@ export function PrintConfigurator({
     link.click();
   };
 
-  const handleOpenBigEditor = (tab: BigEditorTab = editorTab) => {
+  const handleOpenBigEditor = (tab: BigEditorTab = 'knockout') => {
     if (!curSideState.artwork) {
       triggerUpload(activeSide);
       return;
@@ -1688,7 +1704,7 @@ export function PrintConfigurator({
         aria-label="Завантажити фото принта"
       />
 
-      {/* Calm minimalist studio toolbar */}
+      {/* Minimalist studio toolbar: product, side, PNG export, single primary CTA */}
       <div className="pl-studio-toolbar rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <SlidingTabs
@@ -1706,88 +1722,13 @@ export function PrintConfigurator({
             ariaLabel={`Сторона ${garmentGenitive}`}
             size="sm"
           />
-
-          <div
-            className="flex items-center gap-2 sm:pl-2 sm:border-l sm:border-[var(--pl-line)]"
-            role="radiogroup"
-            aria-label={`Колір ${garmentGenitive}`}
-          >
-            {BLANK_COLORS.map((swatch) => {
-              const active = swatch.id === blankColorId;
-              return (
-                <button
-                  key={swatch.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  aria-label={swatch.label}
-                  title={swatch.label}
-                  onClick={() => setBlankColorId(swatch.id)}
-                  className={`w-5 h-5 rounded-full border transition-transform duration-150 cursor-pointer ${
-                    active
-                      ? 'ring-2 ring-[var(--pl-ink)] ring-offset-2 ring-offset-[var(--pl-bg-elevated)] border-transparent scale-105'
-                      : 'border-[var(--pl-line-strong)] hover:scale-110'
-                  }`}
-                  style={{ backgroundColor: swatch.hex }}
-                />
-              );
-            })}
-          </div>
-
-          <div
-            className="flex flex-wrap items-center gap-1 sm:pl-2 sm:border-l sm:border-[var(--pl-line)]"
-            role="radiogroup"
-            aria-label={`Розмір ${garmentGenitive}`}
-          >
-            {GARMENT_SIZES.map((sz) => {
-              const active = sz.id === selectedSize;
-              return (
-                <button
-                  key={sz.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  onClick={() => setSelectedSize(sz.id)}
-                  className={`min-w-[28px] h-7 px-1.5 rounded-lg text-[11px] font-mono font-medium cursor-pointer ${
-                    active ? 'pl-tool-chip pl-tool-chip-active font-semibold' : 'pl-tool-chip border-transparent bg-transparent'
-                  }`}
-                >
-                  {sz.id}
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => setIsSizeGuideOpen(true)}
-              className="pl-tool-chip h-7 px-2 rounded-lg text-[11px] font-medium inline-flex items-center gap-1 ml-0.5 cursor-pointer whitespace-nowrap"
-            >
-              <Ruler className="w-3 h-3" aria-hidden="true" />
-              Сітка
-            </button>
-          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => triggerUpload(activeSide)}
-            className="pl-tool-chip h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-            Фото
-          </button>
-          <button
-            type="button"
-            onClick={() => handleOpenBigEditor()}
-            className="pl-tool-chip h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-            Редактор
-          </button>
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportPng}
-            className="pl-tool-chip h-8 px-2.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+            className="pl-tool-chip h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             PNG
@@ -1804,23 +1745,23 @@ export function PrintConfigurator({
                 ? 'Занадто мала роздільність для друку — зменш принт або заміни файл'
                 : undefined
             }
-            className="h-8 px-4 ml-1 disabled:opacity-40 disabled:cursor-not-allowed"
+            className="h-8 px-4 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap shrink-0"
           >
-            {isQualityBlocked ? 'Покращ фото' : `Замовити · ${formatUah(activePrice.totalUah)}`}
+            {isQualityBlocked ? 'Покращ фото' : 'Замовити'}
           </ShimmerButton>
         </div>
       </div>
 
-      {/* Main studio grid: wide dual-garment stage + calm minimalist editor */}
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_308px] gap-4 items-stretch">
+      {/* Main studio grid: dual-garment stage + calm 3-tab inspector */}
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_312px] gap-4 items-stretch">
         {/* LEFT: Dual garment canvas (LEFT = FRONT, RIGHT = BACK) */}
-        <div className="relative min-w-0 flex flex-col gap-2.5">
+        <div className="relative min-w-0 flex flex-col gap-2">
           <div
             ref={hostRef}
             onDragOver={handleDragOver}
             onDragLeave={() => setDropSide(null)}
             onDrop={handleDrop}
-            className="pl-studio-stage relative z-10 w-full rounded-3xl border overflow-hidden"
+            className="pl-studio-stage relative z-10 w-full rounded-2xl border overflow-hidden"
             style={{ height: canvasSize.h }}
           >
             <canvas
@@ -1837,7 +1778,7 @@ export function PrintConfigurator({
               }`}
             />
 
-            {/* Minimalist inline upload triggers directly on empty sides (zero backdrop-blur) */}
+            {/* Minimalist inline upload triggers directly on empty sides */}
             {(['front', 'back'] as ShirtSide[]).map((side) => {
               if (sides[side].artwork) return null;
               const layout = layouts[side];
@@ -1854,7 +1795,7 @@ export function PrintConfigurator({
                     top: `${topPct}%`,
                     transform: 'translate(-50%, -50%)',
                   }}
-                  className={`pl-upload-chip-canvas absolute rounded-2xl px-3.5 py-2.5 flex flex-col items-center gap-1 cursor-pointer ${
+                  className={`pl-upload-chip-canvas absolute rounded-xl px-3.5 py-2.5 flex flex-col items-center gap-1 cursor-pointer ${
                     isSelected ? 'opacity-100' : 'opacity-72 hover:opacity-100'
                   }`}
                   aria-label={`Завантажити принт на ${side === 'front' ? 'перед' : 'зад'}`}
@@ -1868,90 +1809,73 @@ export function PrintConfigurator({
             })}
           </div>
 
-          {/* Slim status strip under canvas */}
-          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-1 text-[11px] font-mono text-[var(--pl-ink-muted)]">
-            <span>
-              {uploadError
-                ? uploadError
-                : `Перетягни фото прямо на перед або зад ${garmentGenitive}`}
-            </span>
-            <div className="flex items-center gap-3 tabular-nums">
-              {curSideState.artwork && (
+          {/* Quiet caption below canvas: concise hint only before upload, metrics once loaded */}
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 px-1 min-h-[20px] text-[11px] font-mono text-[var(--pl-ink-muted)] tabular-nums">
+            {uploadError ? (
+              <span className="text-[#DC2626] font-sans">{uploadError}</span>
+            ) : !hasAnyPrint ? (
+              <span className="font-sans">Перетягніть фото на перед або зад {garmentGenitive}</span>
+            ) : (
+              <span className="truncate">
+                {curSideState.artwork
+                  ? `${curSideState.artwork.label}`
+                  : activeSide === 'front'
+                    ? 'Перед порожній'
+                    : 'Зад порожній'}
+              </span>
+            )}
+
+            <div className="flex items-center gap-2 shrink-0">
+              {curSideState.artwork ? (
                 <>
                   <span>
                     {curMetrics.widthMm}×{curMetrics.heightMm} мм
                   </span>
-                  <span className="opacity-40">·</span>
+                  <span className="opacity-35">·</span>
                   <span>{curSideState.transform.rotationDeg}°</span>
-                  <span className={`px-1.5 py-0.5 rounded font-semibold ${statusBadgeClass}`}>
+                  <span className="opacity-35">·</span>
+                  <span className={`font-semibold ${curDpi.status === 'FAIL' ? 'text-[#DC2626]' : 'text-[var(--pl-ink)]'}`}>
                     {curDpi.dpi} DPI
                   </span>
                 </>
-              )}
-              {!curSideState.artwork && (
-                <span>
-                  {activeSide === 'front' ? '28×32 см' : '34×42 см'}
-                </span>
+              ) : (
+                <span>{activeSide === 'front' ? '28×32 см' : '34×42 см'}</span>
               )}
             </div>
           </div>
         </div>
 
-        {/* RIGHT: Calm Minimalist Print Editor Panel */}
-        <aside className="pl-editor-panel relative z-10 rounded-3xl p-4 flex flex-col gap-4">
-          {/* Active side & quality readout */}
-          <div className="flex items-center justify-between gap-2 pb-3 border-b border-[var(--pl-line-soft)]">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--pl-ink)] shrink-0" />
-              <span className="text-xs font-semibold text-[var(--pl-ink)]">
-                {activeSide === 'front' ? 'Перед' : 'Зад'}
-              </span>
+        {/* RIGHT: Minimalist 3-tab inspector with progressive disclosure */}
+        <aside className="pl-editor-panel relative z-10 rounded-2xl p-4 flex flex-col gap-4">
+          {/* Active side readout (unboxed typography, zero dot clutter) */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[var(--pl-ink)]">
+              {activeSide === 'front' ? 'Перед' : 'Зад'}
               {isProcessing && (
-                <span className="text-[10px] font-mono text-[var(--pl-ink-muted)]">обробка…</span>
+                <span className="ml-2 text-[11px] font-normal text-[var(--pl-ink-muted)]">
+                  обробка…
+                </span>
               )}
-            </div>
+            </span>
 
             {curSideState.artwork ? (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateActiveEditor((ed) => ({ ...ed, showOriginal: !ed.showOriginal }))
-                  }
-                  title="Порівняти оригінал і ефекти"
-                  className="pl-tool-chip px-2 py-0.5 rounded-md text-[10px] font-mono inline-flex items-center gap-1 cursor-pointer"
-                >
-                  {curSideState.editor.showOriginal ? (
-                    <>
-                      <EyeOff className="w-3 h-3" aria-hidden="true" />
-                      Оригінал
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="w-3 h-3" aria-hidden="true" />
-                      Ефекти
-                    </>
-                  )}
-                </button>
-                <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold ${statusBadgeClass}`}>
-                  {DPI_STATUS_LABELS[curDpi.status]}
-                </span>
-              </div>
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold ${statusBadgeClass}`}>
+                {DPI_STATUS_LABELS[curDpi.status]}
+              </span>
             ) : (
-              <span className="text-[11px] font-mono text-[var(--pl-ink-dim)]">порожньо</span>
+              <span className="text-[11px] text-[var(--pl-ink-dim)]">Без файлу</span>
             )}
           </div>
 
-          {/* Unprintable quality block (< 90 DPI) */}
+          {/* Unprintable quality alert (< 90 DPI) */}
           {isLowQualityWarning && (
             <div className="rounded-xl p-3 border border-[rgba(220,38,38,0.35)] bg-[rgba(220,38,38,0.08)] flex flex-col gap-2">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-[#DC2626] flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <p className="text-xs font-semibold text-[#DC2626]">
                   Замало для друку ({curDpi.dpi} DPI)
                 </p>
-                <p className="text-[10px] leading-snug text-[var(--pl-ink-soft)] mt-0.5">
-                  {curSideState.artwork?.natW}×{curSideState.artwork?.natH} px — зменш принт або візьми оригінал.
+                <p className="text-[11px] leading-snug text-[var(--pl-ink-soft)] mt-0.5">
+                  {curSideState.artwork?.natW}×{curSideState.artwork?.natH} px — зменшіть принт або замініть файл.
                 </p>
               </div>
               <div className="flex items-center gap-1.5">
@@ -1959,7 +1883,7 @@ export function PrintConfigurator({
                   <button
                     type="button"
                     onClick={handleAutoFitToMinDpi}
-                    className="pl-tool-chip pl-tool-chip-active flex-1 px-2.5 py-1.5 rounded-lg text-[10px] font-semibold cursor-pointer whitespace-nowrap"
+                    className="pl-tool-chip pl-tool-chip-active flex-1 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer whitespace-nowrap"
                   >
                     Зменшити
                   </button>
@@ -1967,7 +1891,7 @@ export function PrintConfigurator({
                 <button
                   type="button"
                   onClick={() => triggerUpload(activeSide)}
-                  className="pl-tool-chip flex-1 px-2.5 py-1.5 rounded-lg text-[10px] font-medium cursor-pointer whitespace-nowrap"
+                  className="pl-tool-chip flex-1 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer whitespace-nowrap"
                 >
                   Замінити
                 </button>
@@ -1975,311 +1899,494 @@ export function PrintConfigurator({
             </div>
           )}
 
-          {/* Minimalist launch row for the large editor modal */}
-          <button
-            type="button"
-            disabled={!curSideState.artwork}
-            onClick={() => handleOpenBigEditor()}
-            className="pl-tool-chip w-full rounded-xl px-3 py-2 flex items-center justify-between gap-2 cursor-pointer disabled:opacity-55 disabled:cursor-not-allowed"
-          >
-            <span className="inline-flex items-center gap-2 text-xs font-medium">
-              <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              Великий редактор
-            </span>
-            <span className="text-[11px] font-mono text-[var(--pl-ink-muted)]">↗</span>
-          </button>
-
-          {/* 3-tab minimalist print editor */}
+          {/* 3 clear inspector tabs */}
           <SlidingTabs
             options={EDITOR_TABS}
             value={editorTab}
             onChange={(tab) => setEditorTab(tab)}
-            ariaLabel="Редактор принту"
+            ariaLabel="Налаштування макета"
             size="sm"
             className="w-full"
           />
 
-          <div className="flex flex-col gap-3 min-h-[168px]">
-            {editorTab === 'knockout' && (
+          <div className="flex flex-col gap-4 flex-1">
+            {editorTab === 'layout' && (
               <>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-3 h-3 rounded-full border border-[var(--pl-line-strong)] shrink-0"
-                      style={{ backgroundColor: blankColor.hex }}
+                {/* Garment color & size */}
+                <div className="flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs text-[var(--pl-ink-muted)]">Колір</span>
+                    <div
+                      className="flex items-center gap-2"
+                      role="radiogroup"
+                      aria-label={`Колір ${garmentGenitive}`}
+                    >
+                      {BLANK_COLORS.map((swatch) => {
+                        const active = swatch.id === blankColorId;
+                        return (
+                          <button
+                            key={swatch.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            aria-label={swatch.label}
+                            title={swatch.label}
+                            onClick={() => setBlankColorId(swatch.id)}
+                            className={`w-5 h-5 rounded-full border transition-transform duration-150 cursor-pointer ${
+                              active
+                                ? 'ring-2 ring-[var(--pl-ink)] ring-offset-2 ring-offset-[var(--pl-bg-elevated)] border-transparent scale-105'
+                                : 'border-[var(--pl-line-strong)] hover:scale-110'
+                            }`}
+                            style={{ backgroundColor: swatch.hex }}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-[var(--pl-ink-muted)]">Розмір</span>
+                      <button
+                        type="button"
+                        onClick={() => setIsSizeGuideOpen(true)}
+                        className="text-[11px] text-[var(--pl-ink-muted)] hover:text-[var(--pl-ink)] inline-flex items-center gap-1 underline underline-offset-4 cursor-pointer"
+                      >
+                        <Ruler className="w-3 h-3" aria-hidden="true" />
+                        Сітка
+                      </button>
+                    </div>
+                    <div
+                      className="grid grid-cols-5 gap-1"
+                      role="radiogroup"
+                      aria-label={`Розмір ${garmentGenitive}`}
+                    >
+                      {GARMENT_SIZES.map((sz) => {
+                        const active = sz.id === selectedSize;
+                        return (
+                          <button
+                            key={sz.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setSelectedSize(sz.id)}
+                            className={`h-8 rounded-lg text-xs font-mono cursor-pointer ${
+                              active
+                                ? 'pl-tool-chip pl-tool-chip-active font-semibold'
+                                : 'pl-tool-chip border-transparent bg-transparent'
+                            }`}
+                          >
+                            {sz.id}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Primary file & editor actions */}
+                <div className="pt-3 border-t border-[var(--pl-line-soft)] flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => triggerUpload(activeSide)}
+                    className="pl-tool-chip flex-1 h-9 px-3 rounded-xl text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    {curSideState.artwork ? 'Замінити' : 'Завантажити'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!curSideState.artwork}
+                    onClick={() => handleOpenBigEditor()}
+                    className="pl-tool-chip h-9 px-3 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    Редактор
+                  </button>
+                  {curSideState.artwork && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateActiveEditor((ed) => ({ ...ed, showOriginal: !ed.showOriginal }))
+                      }
+                      title={
+                        curSideState.editor.showOriginal
+                          ? 'Показати з ефектами'
+                          : 'Порівняти з оригіналом'
+                      }
+                      aria-label={
+                        curSideState.editor.showOriginal
+                          ? 'Показати з ефектами'
+                          : 'Порівняти з оригіналом'
+                      }
+                      className={`pl-tool-chip h-9 w-9 rounded-xl inline-flex items-center justify-center shrink-0 cursor-pointer ${
+                        curSideState.editor.showOriginal ? 'pl-tool-chip-active' : ''
+                      }`}
+                    >
+                      {curSideState.editor.showOriginal ? (
+                        <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
+                {/* Transform controls */}
+                <div className="pt-3 border-t border-[var(--pl-line-soft)] flex flex-col gap-3">
+                  <label className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[var(--pl-ink-muted)]">Масштаб</span>
+                      <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                        {Math.round(curSideState.transform.scale * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={MIN_SCALE}
+                      max={MAX_SCALE}
+                      step={0.02}
+                      disabled={!curSideState.artwork}
+                      value={curSideState.transform.scale}
+                      style={sliderFillStyle(curSideState.transform.scale, MIN_SCALE, MAX_SCALE)}
+                      onChange={(e) =>
+                        setSides((prev) => ({
+                          ...prev,
+                          [activeSide]: {
+                            ...prev[activeSide],
+                            transform: {
+                              ...prev[activeSide].transform,
+                              scale: Number(e.target.value),
+                            },
+                          },
+                        }))
+                      }
+                      className="pl-slider w-full"
                     />
+                  </label>
+
+                  <label className="flex flex-col gap-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[var(--pl-ink-muted)]">Поворот</span>
+                      <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                        {curSideState.transform.rotationDeg}°
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      disabled={!curSideState.artwork}
+                      value={curSideState.transform.rotationDeg}
+                      style={sliderFillStyle(curSideState.transform.rotationDeg, -180, 180)}
+                      onChange={(e) =>
+                        setSides((prev) => ({
+                          ...prev,
+                          [activeSide]: {
+                            ...prev[activeSide],
+                            transform: {
+                              ...prev[activeSide].transform,
+                              rotationDeg: Number(e.target.value),
+                            },
+                          },
+                        }))
+                      }
+                      className="pl-slider w-full"
+                    />
+                  </label>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={!curSideState.artwork}
+                      onClick={handleCenter}
+                      className="pl-tool-chip flex-1 h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Crosshair className="w-3 h-3" aria-hidden="true" />
+                      Центр
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!curSideState.artwork}
+                      onClick={handleReset}
+                      className="pl-tool-chip flex-1 h-8 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                      Скинути
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!curSideState.artwork}
+                      onClick={handleClearSide}
+                      aria-label="Видалити принт"
+                      title="Видалити принт"
+                      className="pl-tool-chip h-8 w-8 rounded-lg inline-flex items-center justify-center cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {editorTab === 'effects' && (
+              <>
+                {/* Knockout (fabric bleed-through) with 3 presets + collapsible fine controls */}
+                <div className="flex flex-col gap-2.5">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-xs font-medium text-[var(--pl-ink)] truncate">
-                        Просвіт тканини
-                      </p>
-                      <p className="text-[10px] text-[var(--pl-ink-muted)] truncate">
+                      <p className="text-xs font-medium text-[var(--pl-ink)]">Просвіт тканини</p>
+                      <p className="text-[11px] text-[var(--pl-ink-muted)] truncate">
                         {blankColor.label} ·{' '}
                         {curSideState.editor.knockout.enabled
                           ? `${curSideState.knockoutPct}%`
                           : 'вимкнено'}
                       </p>
                     </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={curSideState.editor.knockout.enabled}
+                      aria-label={`Вирізати колір ${garmentGenitive}`}
+                      disabled={!curSideState.artwork}
+                      onClick={() =>
+                        updateActiveEditor((ed) => ({
+                          ...ed,
+                          knockout: { ...ed.knockout, enabled: !ed.knockout.enabled },
+                          showOriginal: false,
+                        }))
+                      }
+                      className="pl-mini-switch shrink-0"
+                    >
+                      <span className="pl-mini-switch-thumb" />
+                    </button>
                   </div>
+
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {KNOCKOUT_PRESETS.map((preset) => {
+                      const active =
+                        curSideState.editor.knockout.enabled &&
+                        curSideState.editor.knockout.tolerance === preset.tolerance &&
+                        curSideState.editor.knockout.softness === preset.softness;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          disabled={!curSideState.artwork}
+                          onClick={() =>
+                            updateActiveEditor((ed) => ({
+                              ...ed,
+                              knockout: {
+                                enabled: true,
+                                tolerance: preset.tolerance,
+                                softness: preset.softness,
+                                strength: preset.strength,
+                              },
+                              showOriginal: false,
+                            }))
+                          }
+                          className={`py-1.5 px-1 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            active ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={curSideState.editor.knockout.enabled}
-                    aria-label={`Вирізати колір ${garmentGenitive}`}
-                    disabled={!curSideState.artwork}
-                    onClick={() =>
-                      updateActiveEditor((ed) => ({
-                        ...ed,
-                        knockout: { ...ed.knockout, enabled: !ed.knockout.enabled },
-                        showOriginal: false,
-                      }))
-                    }
-                    className="pl-mini-switch"
+                    aria-expanded={showKnockoutAdvanced}
+                    onClick={() => setShowKnockoutAdvanced((prev) => !prev)}
+                    className="self-start text-[11px] text-[var(--pl-ink-muted)] hover:text-[var(--pl-ink)] inline-flex items-center gap-1 cursor-pointer"
                   >
-                    <span className="pl-mini-switch-thumb" />
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        showKnockoutAdvanced ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    Детальніше
                   </button>
+
+                  {showKnockoutAdvanced && (
+                    <div className="flex flex-col gap-2.5 pt-1">
+                      <label className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[var(--pl-ink-muted)]">Чутливість</span>
+                          <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                            {curSideState.editor.knockout.tolerance}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={4}
+                          max={110}
+                          step={1}
+                          disabled={!curSideState.artwork || !curSideState.editor.knockout.enabled}
+                          value={curSideState.editor.knockout.tolerance}
+                          style={sliderFillStyle(curSideState.editor.knockout.tolerance, 4, 110)}
+                          onChange={(e) =>
+                            updateActiveEditor((ed) => ({
+                              ...ed,
+                              knockout: { ...ed.knockout, tolerance: Number(e.target.value) },
+                              showOriginal: false,
+                            }))
+                          }
+                          className="pl-slider w-full"
+                        />
+                      </label>
+
+                      <label className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[var(--pl-ink-muted)]">М’якість</span>
+                          <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                            {curSideState.editor.knockout.softness}
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={5}
+                          max={80}
+                          step={1}
+                          disabled={!curSideState.artwork || !curSideState.editor.knockout.enabled}
+                          value={curSideState.editor.knockout.softness}
+                          style={sliderFillStyle(curSideState.editor.knockout.softness, 5, 80)}
+                          onChange={(e) =>
+                            updateActiveEditor((ed) => ({
+                              ...ed,
+                              knockout: { ...ed.knockout, softness: Number(e.target.value) },
+                              showOriginal: false,
+                            }))
+                          }
+                          className="pl-slider w-full"
+                        />
+                      </label>
+
+                      <label className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[var(--pl-ink-muted)]">Прозорість</span>
+                          <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                            {curSideState.editor.knockout.strength}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={5}
+                          disabled={!curSideState.artwork || !curSideState.editor.knockout.enabled}
+                          value={curSideState.editor.knockout.strength}
+                          style={sliderFillStyle(curSideState.editor.knockout.strength, 10, 100)}
+                          onChange={(e) =>
+                            updateActiveEditor((ed) => ({
+                              ...ed,
+                              knockout: { ...ed.knockout, strength: Number(e.target.value) },
+                              showOriginal: false,
+                            }))
+                          }
+                          className="pl-slider w-full"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-3 gap-1.5">
-                  {KNOCKOUT_PRESETS.map((preset) => {
-                    const active =
-                      curSideState.editor.knockout.enabled &&
-                      curSideState.editor.knockout.tolerance === preset.tolerance &&
-                      curSideState.editor.knockout.softness === preset.softness;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        disabled={!curSideState.artwork}
-                        onClick={() =>
-                          updateActiveEditor((ed) => ({
-                            ...ed,
-                            knockout: {
-                              enabled: true,
-                              tolerance: preset.tolerance,
-                              softness: preset.softness,
-                              strength: preset.strength,
-                            },
-                            showOriginal: false,
-                          }))
-                        }
-                        className={`py-1.5 px-1 rounded-lg text-[10px] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          active ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
-                        }`}
-                      >
-                        {preset.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <label className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--pl-ink-muted)]">Чутливість</span>
-                    <span className="font-mono tabular-nums text-[var(--pl-ink)]">
-                      {curSideState.editor.knockout.tolerance}
-                    </span>
+                {/* Vignette */}
+                <div className="pt-3 border-t border-[var(--pl-line-soft)] flex flex-col gap-2.5">
+                  <span className="text-xs font-medium text-[var(--pl-ink)]">Віньєтка</span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {VIGNETTE_SHAPES.map((s) => {
+                      const active = curSideState.editor.vignette.shape === s.id;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          disabled={!curSideState.artwork}
+                          onClick={() =>
+                            updateActiveEditor((ed) => ({
+                              ...ed,
+                              vignette: { ...ed.vignette, shape: s.id },
+                              showOriginal: false,
+                            }))
+                          }
+                          className={`py-1.5 px-1 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                            active ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={110}
-                    step={1}
-                    disabled={!curSideState.artwork || !curSideState.editor.knockout.enabled}
-                    value={curSideState.editor.knockout.tolerance}
-                    style={sliderFillStyle(curSideState.editor.knockout.tolerance, 4, 110)}
-                    onChange={(e) =>
-                      updateActiveEditor((ed) => ({
-                        ...ed,
-                        knockout: { ...ed.knockout, tolerance: Number(e.target.value) },
-                        showOriginal: false,
-                      }))
-                    }
-                    className="pl-slider w-full"
-                  />
-                </label>
 
-                <label className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--pl-ink-muted)]">М’якість</span>
-                    <span className="font-mono tabular-nums text-[var(--pl-ink)]">
-                      {curSideState.editor.knockout.softness}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={5}
-                    max={80}
-                    step={1}
-                    disabled={!curSideState.artwork || !curSideState.editor.knockout.enabled}
-                    value={curSideState.editor.knockout.softness}
-                    style={sliderFillStyle(curSideState.editor.knockout.softness, 5, 80)}
-                    onChange={(e) =>
-                      updateActiveEditor((ed) => ({
-                        ...ed,
-                        knockout: { ...ed.knockout, softness: Number(e.target.value) },
-                        showOriginal: false,
-                      }))
-                    }
-                    className="pl-slider w-full"
-                  />
-                </label>
+                  {curSideState.editor.vignette.shape !== 'off' && (
+                    <div className="flex flex-col gap-2">
+                      <label className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[var(--pl-ink-muted)]">Сила</span>
+                          <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                            {curSideState.editor.vignette.strength}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={1}
+                          disabled={!curSideState.artwork}
+                          value={curSideState.editor.vignette.strength}
+                          style={sliderFillStyle(curSideState.editor.vignette.strength, 0, 100)}
+                          onChange={(e) =>
+                            updateActiveEditor((ed) => ({
+                              ...ed,
+                              vignette: { ...ed.vignette, strength: Number(e.target.value) },
+                              showOriginal: false,
+                            }))
+                          }
+                          className="pl-slider w-full"
+                        />
+                      </label>
 
-                <label className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--pl-ink-muted)]">Прозорість</span>
-                    <span className="font-mono tabular-nums text-[var(--pl-ink)]">
-                      {curSideState.editor.knockout.strength}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={5}
-                    disabled={!curSideState.artwork || !curSideState.editor.knockout.enabled}
-                    value={curSideState.editor.knockout.strength}
-                    style={sliderFillStyle(curSideState.editor.knockout.strength, 10, 100)}
-                    onChange={(e) =>
-                      updateActiveEditor((ed) => ({
-                        ...ed,
-                        knockout: { ...ed.knockout, strength: Number(e.target.value) },
-                        showOriginal: false,
-                      }))
-                    }
-                    className="pl-slider w-full"
-                  />
-                </label>
-              </>
-            )}
-
-            {editorTab === 'vignette' && (
-              <>
-                <div className="flex items-center gap-1.5 text-[11px] text-[var(--pl-ink-muted)]">
-                  <SunMedium className="w-3.5 h-3.5" aria-hidden="true" />
-                  М’який край
+                      <label className="flex flex-col gap-0.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-[var(--pl-ink-muted)]">Ширина</span>
+                          <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                            {curSideState.editor.vignette.feather}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={100}
+                          step={1}
+                          disabled={!curSideState.artwork}
+                          value={curSideState.editor.vignette.feather}
+                          style={sliderFillStyle(curSideState.editor.vignette.feather, 10, 100)}
+                          onChange={(e) =>
+                            updateActiveEditor((ed) => ({
+                              ...ed,
+                              vignette: { ...ed.vignette, feather: Number(e.target.value) },
+                              showOriginal: false,
+                            }))
+                          }
+                          className="pl-slider w-full"
+                        />
+                      </label>
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-4 gap-1.5">
-                  {VIGNETTE_SHAPES.map((s) => {
-                    const active = curSideState.editor.vignette.shape === s.id;
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        disabled={!curSideState.artwork}
-                        onClick={() =>
-                          updateActiveEditor((ed) => ({
-                            ...ed,
-                            vignette: { ...ed.vignette, shape: s.id },
-                            showOriginal: false,
-                          }))
-                        }
-                        className={`py-1.5 px-1 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          active ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
-                        }`}
-                      >
-                        {s.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <label className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--pl-ink-muted)]">Сила</span>
-                    <span className="font-mono tabular-nums text-[var(--pl-ink)]">
-                      {curSideState.editor.vignette.strength}%
+                {/* Quality / Upscale */}
+                <div className="pt-3 border-t border-[var(--pl-line-soft)] flex flex-col gap-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-medium text-[var(--pl-ink)] inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                      Якість
                     </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={100}
-                    step={1}
-                    disabled={!curSideState.artwork || curSideState.editor.vignette.shape === 'off'}
-                    value={curSideState.editor.vignette.strength}
-                    style={sliderFillStyle(curSideState.editor.vignette.strength, 0, 100)}
-                    onChange={(e) =>
-                      updateActiveEditor((ed) => ({
-                        ...ed,
-                        vignette: { ...ed.vignette, strength: Number(e.target.value) },
-                        showOriginal: false,
-                      }))
-                    }
-                    className="pl-slider w-full"
-                  />
-                </label>
-
-                <label className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-[var(--pl-ink-muted)]">Ширина</span>
-                    <span className="font-mono tabular-nums text-[var(--pl-ink)]">
-                      {curSideState.editor.vignette.feather}%
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={100}
-                    step={1}
-                    disabled={!curSideState.artwork || curSideState.editor.vignette.shape === 'off'}
-                    value={curSideState.editor.vignette.feather}
-                    style={sliderFillStyle(curSideState.editor.vignette.feather, 10, 100)}
-                    onChange={(e) =>
-                      updateActiveEditor((ed) => ({
-                        ...ed,
-                        vignette: { ...ed.vignette, feather: Number(e.target.value) },
-                        showOriginal: false,
-                      }))
-                    }
-                    className="pl-slider w-full"
-                  />
-                </label>
-
-                <p className="text-[11px] leading-relaxed text-[var(--pl-ink-muted)]">
-                  Розчиняє краї принта в текстуру {garmentGenitive} без рамки.
-                </p>
-              </>
-            )}
-
-            {editorTab === 'quality' && (
-              <>
-                <div className="flex items-center justify-between text-[11px]">
-                  <span className="text-[var(--pl-ink-muted)] inline-flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-                    Якість
-                  </span>
-                  <span className="font-mono tabular-nums text-[var(--pl-ink)]">
-                    {curSideState.artwork
-                      ? `${curDpi.dpi} DPI · ${DPI_STATUS_LABELS[curDpi.status]}`
-                      : '—'}
-                  </span>
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  {FREE_4K_UPSCALERS.map((site) => (
-                    <a
-                      key={site.id}
-                      href={site.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="pl-tool-chip rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 no-underline"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-medium text-[var(--pl-ink)] truncate">
-                          {site.name}
-                        </p>
-                        <p className="text-[9px] font-mono text-[var(--pl-ink-muted)] truncate">{site.badge}</p>
-                      </div>
-                      <ExternalLink className="w-3 h-3 text-[var(--pl-ink-muted)] shrink-0" aria-hidden="true" />
-                    </a>
-                  ))}
-                </div>
-
-                <div className="pt-2 border-t border-[var(--pl-line-soft)] flex flex-col gap-2">
-                  <div className="flex items-center justify-between text-[10px]">
-                    <span className="text-[var(--pl-ink-muted)]">Різкість (прев’ю)</span>
-                    <span className="font-mono tabular-nums text-[var(--pl-ink-soft)]">
+                    <span className="font-mono text-[11px] tabular-nums text-[var(--pl-ink-muted)]">
                       {curSideState.artwork && upscalePreviewDims
                         ? curSideState.artwork.isVector
                           ? 'SVG'
@@ -2305,7 +2412,7 @@ export function PrintConfigurator({
                               showOriginal: false,
                             }))
                           }
-                          className={`py-1.5 rounded-lg text-[11px] font-mono font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          className={`py-1.5 rounded-lg text-[11px] font-mono font-semibold cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
                             active ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
                           }`}
                         >
@@ -2314,138 +2421,149 @@ export function PrintConfigurator({
                       );
                     })}
                   </div>
+
+                  <button
+                    type="button"
+                    aria-expanded={showExternalUpscalers}
+                    onClick={() => setShowExternalUpscalers((prev) => !prev)}
+                    className="self-start text-[11px] text-[var(--pl-ink-muted)] hover:text-[var(--pl-ink)] inline-flex items-center gap-1 cursor-pointer mt-0.5"
+                  >
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                        showExternalUpscalers ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                    Зовнішні апскейлери
+                  </button>
+
+                  {showExternalUpscalers && (
+                    <div className="flex flex-col gap-1.5">
+                      {FREE_4K_UPSCALERS.map((site) => (
+                        <a
+                          key={site.id}
+                          href={site.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="pl-tool-chip rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 no-underline"
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[11px] font-medium text-[var(--pl-ink)] truncate">
+                              {site.name}
+                            </p>
+                            <p className="text-[10px] font-mono text-[var(--pl-ink-muted)] truncate">
+                              {site.badge}
+                            </p>
+                          </div>
+                          <ExternalLink className="w-3 h-3 text-[var(--pl-ink-muted)] shrink-0" aria-hidden="true" />
+                        </a>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </>
             )}
+
+            {editorTab === 'run' && (
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-col gap-2">
+                  <span className="text-xs text-[var(--pl-ink-muted)]">Кількість</span>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {RUN_QUANTITIES.map((qty) => {
+                      const active = !isCustomQty && selectedQty === qty;
+                      return (
+                        <button
+                          key={qty}
+                          type="button"
+                          onClick={() => {
+                            setIsCustomQty(false);
+                            setSelectedQty(qty);
+                          }}
+                          className={`h-9 rounded-lg text-xs font-mono font-semibold tabular-nums cursor-pointer ${
+                            active ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
+                          }`}
+                        >
+                          {qty}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCustomQty(true);
+                        const parsed = clamp(Number.parseInt(customQtyInput, 10) || 10, 1, 500);
+                        setCustomQtyInput(String(parsed));
+                        setSelectedQty(parsed);
+                      }}
+                      className={`h-9 rounded-lg text-[11px] font-medium cursor-pointer ${
+                        isCustomQty ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
+                      }`}
+                    >
+                      Своє
+                    </button>
+                  </div>
+
+                  {isCustomQty && (
+                    <label className="flex items-center justify-between gap-3 pt-1">
+                      <span className="text-xs text-[var(--pl-ink-muted)]">Штук (1–500)</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={500}
+                        inputMode="numeric"
+                        value={customQtyInput}
+                        onChange={(e) => {
+                          setCustomQtyInput(e.target.value);
+                          const parsed = Number.parseInt(e.target.value, 10);
+                          if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 500) {
+                            setSelectedQty(parsed);
+                          }
+                        }}
+                        onBlur={() => {
+                          const clamped = clamp(Number.parseInt(customQtyInput, 10) || 1, 1, 500);
+                          setCustomQtyInput(String(clamped));
+                          setSelectedQty(clamped);
+                        }}
+                        className="w-24 h-8 px-2.5 rounded-lg bg-[var(--pl-bg)] border border-[var(--pl-line-strong)] text-right text-xs font-mono tabular-nums text-[var(--pl-ink)]"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                <div className="pt-3 border-t border-[var(--pl-line-soft)] flex flex-col gap-1.5 text-xs text-[var(--pl-ink-muted)]">
+                  <div className="flex justify-between">
+                    <span>Друк</span>
+                    <span className="text-[var(--pl-ink)]">
+                      {hasBothPrints ? 'Перед + зад' : activeSide === 'front' ? 'Перед' : 'Зад'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>За штуку</span>
+                    <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                      {formatUah(activePrice.unitUah)}
+                    </span>
+                  </div>
+                  {activePrice.discountPct > 0 && (
+                    <div className="flex justify-between">
+                      <span>Знижка</span>
+                      <span className="font-mono tabular-nums text-[var(--pl-ink)]">
+                        −{activePrice.discountPct}%
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* Minimalist transform sliders */}
-          <div className="pt-3 border-t border-[var(--pl-line-soft)] flex flex-col gap-2.5">
-            <div className="grid grid-cols-2 gap-3">
-              <label className="flex flex-col gap-0.5">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-[var(--pl-ink-muted)]">Масштаб</span>
-                  <span className="font-mono tabular-nums text-[var(--pl-ink-soft)]">
-                    {Math.round(curSideState.transform.scale * 100)}%
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={MIN_SCALE}
-                  max={MAX_SCALE}
-                  step={0.02}
-                  disabled={!curSideState.artwork}
-                  value={curSideState.transform.scale}
-                  style={sliderFillStyle(curSideState.transform.scale, MIN_SCALE, MAX_SCALE)}
-                  onChange={(e) =>
-                    setSides((prev) => ({
-                      ...prev,
-                      [activeSide]: {
-                        ...prev[activeSide],
-                        transform: {
-                          ...prev[activeSide].transform,
-                          scale: Number(e.target.value),
-                        },
-                      },
-                    }))
-                  }
-                  className="pl-slider w-full"
-                />
-              </label>
-
-              <label className="flex flex-col gap-0.5">
-                <div className="flex items-center justify-between text-[10px]">
-                  <span className="text-[var(--pl-ink-muted)]">Поворот</span>
-                  <span className="font-mono tabular-nums text-[var(--pl-ink-soft)]">
-                    {curSideState.transform.rotationDeg}°
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={-180}
-                  max={180}
-                  step={1}
-                  disabled={!curSideState.artwork}
-                  value={curSideState.transform.rotationDeg}
-                  style={sliderFillStyle(curSideState.transform.rotationDeg, -180, 180)}
-                  onChange={(e) =>
-                    setSides((prev) => ({
-                      ...prev,
-                      [activeSide]: {
-                        ...prev[activeSide],
-                        transform: {
-                          ...prev[activeSide].transform,
-                          rotationDeg: Number(e.target.value),
-                        },
-                      },
-                    }))
-                  }
-                  className="pl-slider w-full"
-                />
-              </label>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!curSideState.artwork}
-                onClick={handleCenter}
-                className="pl-tool-chip flex-1 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Crosshair className="w-3 h-3" aria-hidden="true" />
-                Центр
-              </button>
-              <button
-                type="button"
-                disabled={!curSideState.artwork}
-                onClick={handleReset}
-                className="pl-tool-chip flex-1 py-1.5 rounded-lg text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <RotateCcw className="w-3 h-3" aria-hidden="true" />
-                Скинути
-              </button>
-              <button
-                type="button"
-                disabled={!curSideState.artwork}
-                onClick={handleClearSide}
-                aria-label="Видалити принт"
-                className="pl-tool-chip p-1.5 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
-
-          {/* Minimalist quantity & price selector */}
-          <div className="pt-3 border-t border-[var(--pl-line-soft)] flex flex-col gap-2 mt-auto">
-            <div className="flex items-center justify-between text-[10px] font-mono text-[var(--pl-ink-muted)]">
-              <span>{hasBothPrints ? '2 принти (перед + зад)' : '1 принт'}</span>
-              <span className="tabular-nums">
-                {garmentSpec.onePrintPriceUah} / {garmentSpec.twoPrintsPriceUah} грн
-              </span>
-            </div>
-            <div className="grid grid-cols-3 gap-1.5">
-              {runPricing.map((row) => {
-                const active = row.quantity === selectedQty;
-                return (
-                  <button
-                    key={row.quantity}
-                    type="button"
-                    onClick={() => setSelectedQty(row.quantity)}
-                    className={`py-2 px-1.5 rounded-xl flex flex-col items-center gap-0.5 cursor-pointer ${
-                      active ? 'pl-tool-chip pl-tool-chip-active' : 'pl-tool-chip'
-                    }`}
-                  >
-                    <span className="text-[11px] font-mono font-semibold tabular-nums">
-                      {row.quantity} шт
-                    </span>
-                    <span className="text-[10px] font-mono text-[var(--pl-ink-muted)] tabular-nums">
-                      {formatUah(row.totalUah)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+          {/* Single authoritative summary price at bottom of inspector */}
+          <div className="pt-3 border-t border-[var(--pl-line-soft)] flex items-baseline justify-between gap-2 mt-auto">
+            <span className="text-xs text-[var(--pl-ink-muted)] tabular-nums">
+              {selectedQty} шт · {hasBothPrints ? '2 сторони' : '1 сторона'}
+            </span>
+            <span className="text-lg font-mono font-bold tabular-nums text-[var(--pl-ink)]">
+              {formatUah(activePrice.totalUah)}
+            </span>
           </div>
         </aside>
       </div>

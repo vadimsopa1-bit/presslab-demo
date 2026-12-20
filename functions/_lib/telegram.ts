@@ -165,13 +165,46 @@ export function formatOrderCardHtml(params: {
   }
 
   lines.push('');
-  lines.push('<b>Контакти:</b>');
+  lines.push('<b>Контакти та доставка:</b>');
   lines.push(`• Ім’я: ${escapeHtml(order.customer.contactName)}`);
   lines.push(`• Телефон: ${escapeHtml(order.customer.phone)}`);
   lines.push(`• Email: ${escapeHtml(order.customer.email)}`);
-  if (order.customer.deliveryOrCity) {
+
+  const deliveryLabelMap: Record<string, string> = {
+    np_branch: 'Нова пошта — відділення',
+    np_locker: 'Нова пошта — поштомат',
+    np_courier: 'Нова пошта — кур’єр',
+    ukrposhta: 'Укрпошта — відділення',
+    pickup: 'Самовивіз (Київ, вул. Січових Стрільців, 42)',
+  };
+  const paymentLabelMap: Record<string, string> = {
+    full: 'Повна оплата (картка / переказ)',
+    prepay: `Передплата 50% (${Math.ceil(pricing.totalUah / 2)} грн)`,
+    cod: 'Накладений платіж (післяплата)',
+  };
+
+  if (order.delivery_method) {
+    const methodLabel = deliveryLabelMap[order.delivery_method] ?? order.delivery_method;
+    lines.push(`• Доставка: ${escapeHtml(methodLabel)}`);
+    const detailParts = [
+      order.delivery_details?.city,
+      order.delivery_details?.branchOrLocker,
+      order.delivery_details?.address,
+    ]
+      .map((part) => (typeof part === 'string' ? part.trim() : ''))
+      .filter(Boolean);
+    if (order.delivery_method !== 'pickup' && detailParts.length > 0) {
+      lines.push(`• Адреса / відділення: ${escapeHtml(detailParts.join(', '))}`);
+    }
+  } else if (order.customer.deliveryOrCity) {
     lines.push(`• Доставка / місто: ${escapeHtml(order.customer.deliveryOrCity)}`);
   }
+
+  if (order.payment_method) {
+    const payLabel = paymentLabelMap[order.payment_method] ?? order.payment_method;
+    lines.push(`• Оплата: ${escapeHtml(payLabel)}`);
+  }
+
   if (order.customer.comment) {
     lines.push(`• Коментар: ${escapeHtml(order.customer.comment)}`);
   }

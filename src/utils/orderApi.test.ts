@@ -172,3 +172,108 @@ test('submitOrderRequest always posts multipart/form-data with Idempotency-Key, 
     assert.equal(errRes.fieldErrors?.email, 'Некоректний email.');
   }
 });
+
+test('validateOrderCustomer enforces conditional delivery, payment, and terms consent rules', () => {
+  const npMissing = validateOrderCustomer({
+    ...validCustomer,
+    deliveryMethod: 'np_branch',
+    deliveryDetails: { city: '', branchOrLocker: '' },
+    paymentMethod: 'full',
+    termsAccepted: false,
+  });
+  assert.ok(npMissing.deliveryCity);
+  assert.ok(npMissing.deliveryBranch);
+  assert.ok(npMissing.termsAccepted);
+
+  const lockerMissing = validateOrderCustomer({
+    ...validCustomer,
+    deliveryMethod: 'np_locker',
+    deliveryDetails: { city: 'Київ', branchOrLocker: '' },
+    paymentMethod: 'prepay',
+    termsAccepted: true,
+  });
+  assert.equal(lockerMissing.deliveryCity, undefined);
+  assert.ok(lockerMissing.deliveryBranch?.includes('поштомату'));
+
+  const courierMissing = validateOrderCustomer({
+    ...validCustomer,
+    deliveryMethod: 'np_courier',
+    deliveryDetails: { city: 'Львів', address: '12' },
+    paymentMethod: 'cod',
+    termsAccepted: true,
+  });
+  assert.ok(courierMissing.deliveryAddress);
+
+  const pickupValid = validateOrderCustomer({
+    ...validCustomer,
+    deliveryOrCity: '',
+    deliveryMethod: 'pickup',
+    deliveryDetails: {},
+    paymentMethod: 'prepay',
+    termsAccepted: true,
+  });
+  assert.deepEqual(pickupValid, {});
+
+  const badPayment = validateOrderCustomer({
+    ...validCustomer,
+    deliveryMethod: 'pickup',
+    paymentMethod: 'crypto' as never,
+    termsAccepted: true,
+  });
+  assert.ok(badPayment.paymentMethod);
+});
+
+test('buildOrderSubmissionPayload serializes delivery/payment fields and sanitizeStoredOrders restores them', async () => {
+  const payload = buildOrderSubmissionPayload({
+    customer: {
+      ...validCustomer,
+      deliveryOrCity: '',
+      deliveryMethod: 'np_branch',
+      deliveryDetails: { city: 'Дніпро', branchOrLocker: '№18' },
+      paymentMethod: 'prepay',
+      termsAccepted: true,
+    },
+    brief: null,
+    fallbackMeters: 0.5,
+    fallbackItemsCount: 1,
+    fallbackFilmType: 'cold-matte',
+    fallbackUrgency: 'standard',
+    fallbackTotalUah: 700,
+    clientOrderId: 'PL-DELIV01',
+    idempotencyKey: 'idem-deliv-0001',
+  });
+
+  assert.equal(payload.delivery_method, 'np_branch');
+  assert.deepEqual(payload.delivery_details, { city: 'Дніпро', branchOrLocker: '№18' });
+  assert.equal(payload.payment_method, 'prepay');
+  assert.equal(payload.terms_accepted, true);
+  assert.ok(payload.customer.deliveryOrCity.includes('Дніпро'));
+
+  let sentJson: Record<string, unknown> = {};
+  const res = await submitOrderRequest(payload, {
+    apiUrl: 'https://api.example.invalid/api/orders',
+    fetchImpl: async (_url, init) => {
+      if (init?.body instanceof FormData) {
+        sentJson = JSON.parse(String(init.body.get('payload'))) as Record<string, unknown>;
+      }
+      return new Response(
+        JSON.stringify({ ok: true, orderId: 'PL-DELIV01', serverTotalUah: 700, status: 'SENT' }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
+  });
+
+  assert.equal(res.ok, true);
+  assert.equal(sentJson.delivery_method, 'np_branch');
+  assert.equal(sentJson.payment_method, 'prepay');
+  assert.equal(sentJson.terms_accepted, true);
+
+  if (res.ok) {
+    const restored = sanitizeStoredOrders([res.order]);
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].deliveryMethod, 'np_branch');
+    assert.deepEqual(restored[0].deliveryDetails, { city: 'Дніпро', branchOrLocker: '№18' });
+    assert.equal(restored[0].paymentMethod, 'prepay');
+  }
+});
+

@@ -83,6 +83,21 @@ export type DpiStatus = 'OK' | 'WARN' | 'FAIL';
 
 export type OrderStatus = 'PENDING' | 'SENT' | 'TG_FAILED';
 
+export type DeliveryMethod =
+  | 'np_branch'
+  | 'np_locker'
+  | 'np_courier'
+  | 'ukrposhta'
+  | 'pickup';
+
+export type PaymentMethod = 'full' | 'prepay' | 'cod';
+
+export interface DeliveryDetails {
+  city?: string;
+  branchOrLocker?: string;
+  address?: string;
+}
+
 export type AllowedArtworkMime = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/svg+xml';
 
 export interface ArtworkKnockoutPayload {
@@ -167,6 +182,10 @@ export interface OrderPayload {
   createdAtIso: string;
   source: 'presslab-web';
   customer: OrderCustomerPayload;
+  delivery_method?: DeliveryMethod;
+  delivery_details?: DeliveryDetails;
+  payment_method?: PaymentMethod;
+  terms_accepted?: boolean;
   garment: OrderGarmentPayload;
   prints: {
     front: ArtworkPrintPayload | null;
@@ -224,6 +243,9 @@ export interface OrderSheetRow {
   email: string;
   phone: string;
   deliveryOrCity: string;
+  deliveryMethod?: string;
+  deliveryDetails?: string;
+  paymentMethod?: string;
   comment: string;
   frontFile: string;
   frontStorageKey: string;

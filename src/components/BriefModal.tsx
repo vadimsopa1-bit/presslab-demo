@@ -13,7 +13,6 @@ import type {
   ConfiguratorView,
   DpiStatus,
   PrintZoneId,
-  RunQuantity,
 } from '../config/workshopConfig';
 import { formatUah } from '../utils/pricing';
 import { BorderBeam, ShimmerButton } from './ui/MotionPrimitives';
@@ -40,7 +39,7 @@ export interface BriefModalData {
   alphaThreshold: number;
   edgeTrim: number;
   previewMode: 'before' | 'after';
-  quantity: RunQuantity;
+  quantity: number;
   unitUah: number;
   totalUah: number;
   meters: number;

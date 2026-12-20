@@ -160,6 +160,30 @@ export function formatProcessingSummary(print: ArtworkPrintPayload | null): stri
   return parts.join('; ') || 'none';
 }
 
+const DELIVERY_METHOD_LABELS: Record<string, string> = {
+  np_branch: 'Нова пошта (відділення)',
+  np_locker: 'Нова пошта (поштомат)',
+  np_courier: 'Нова пошта (кур’єр)',
+  ukrposhta: 'Укрпошта (відділення)',
+  pickup: 'Самовивіз',
+};
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  full: 'Повна оплата',
+  prepay: 'Передплата 50%',
+  cod: 'Післяплата',
+};
+
+function formatDeliveryDetailsForSheet(order: ValidatedOrderPayload): string {
+  const d = order.delivery_details;
+  if (!d) return '';
+  if (order.delivery_method === 'pickup') return 'Київ, вул. Січових Стрільців, 42';
+  const parts = [d.city, d.branchOrLocker, d.address]
+    .map((p) => (typeof p === 'string' ? p.trim() : ''))
+    .filter(Boolean);
+  return parts.join(', ');
+}
+
 /**
  * Builds a complete PendingOrderSheetRow from validated order data,
  * authoritative server pricing, and optional R2 storage keys.
@@ -211,6 +235,13 @@ export function buildPendingOrderRow(params: {
     email: order.customer.email,
     phone: order.customer.phone,
     deliveryOrCity: order.customer.deliveryOrCity,
+    deliveryMethod: order.delivery_method
+      ? `${order.delivery_method} (${DELIVERY_METHOD_LABELS[order.delivery_method] ?? order.delivery_method})`
+      : '',
+    deliveryDetails: formatDeliveryDetailsForSheet(order),
+    paymentMethod: order.payment_method
+      ? `${order.payment_method} (${PAYMENT_METHOD_LABELS[order.payment_method] ?? order.payment_method})`
+      : '',
     comment: order.customer.comment,
     frontFile: front?.fileName ?? '',
     frontStorageKey: frontStorageKey ?? '',
@@ -282,6 +313,9 @@ function serializePendingRow(row: PendingOrderSheetRow): Record<string, string |
     email: sanitizeSheetString(row.email),
     phone: sanitizeSheetString(row.phone),
     delivery_or_city: sanitizeSheetString(row.deliveryOrCity),
+    delivery_method: sanitizeSheetString(row.deliveryMethod ?? ''),
+    delivery_details: sanitizeSheetString(row.deliveryDetails ?? ''),
+    payment_method: sanitizeSheetString(row.paymentMethod ?? ''),
     comment: sanitizeSheetString(row.comment),
     tg_error: '',
   };

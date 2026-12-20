@@ -22,6 +22,7 @@ export interface FooterProps {
   onNavigate: (target: string | 'top') => void;
   onOpenRequirements: () => void;
   onOpenOrders: () => void;
+  onOpenLegalPage?: (path: string) => void;
   onOpenVideo?: () => void;
 }
 
@@ -55,6 +56,7 @@ export function Footer({
   onNavigate,
   onOpenRequirements,
   onOpenOrders,
+  onOpenLegalPage,
   onOpenVideo,
 }: FooterProps) {
   return (
@@ -306,20 +308,50 @@ export function Footer({
         </div>
 
         {/* Bottom legal bar */}
-        <div className="pt-6 border-t border-[var(--pl-line-soft)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[var(--pl-ink-muted)]">
-          <p>
-            © {BRAND_CONTACTS.copyrightYear} {BRAND_CONTACTS.brandName}. Усі права захищено.
-          </p>
-          <div className="flex items-center gap-5">
-            <span>Демо-контакти для ознайомлення</span>
-            <button
-              type="button"
-              onClick={() => onNavigate('top')}
-              className="inline-flex items-center gap-1.5 text-[var(--pl-ink-soft)] hover:text-[var(--pl-ink)] transition-colors cursor-pointer"
-            >
-              <span>Вгору</span>
-              <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+        <div className="pt-6 border-t border-[var(--pl-line-soft)] flex flex-col gap-4 text-xs text-[var(--pl-ink-muted)]">
+          <nav
+            aria-label="Юридична інформація та правила"
+            className="flex flex-wrap items-center gap-x-5 gap-y-2"
+          >
+            {(
+              [
+                { href: '/shipping-payment', label: 'Доставка й оплата' },
+                { href: '/terms', label: 'Умови замовлення та друку' },
+                { href: '/returns', label: 'Обмін і повернення' },
+                { href: '/privacy', label: 'Політика конфіденційності' },
+              ] as const
+            ).map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                onClick={(e) => {
+                  if (onOpenLegalPage) {
+                    e.preventDefault();
+                    onOpenLegalPage(item.href);
+                  }
+                }}
+                className="hover:text-[var(--pl-ink)] transition-colors whitespace-nowrap"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <p>
+              © {BRAND_CONTACTS.copyrightYear} {BRAND_CONTACTS.brandName}. Усі права захищено.
+            </p>
+            <div className="flex items-center gap-5">
+              <span>Демо-контакти для ознайомлення</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('top')}
+                className="inline-flex items-center gap-1.5 text-[var(--pl-ink-soft)] hover:text-[var(--pl-ink)] transition-colors cursor-pointer"
+              >
+                <span>Вгору</span>
+                <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

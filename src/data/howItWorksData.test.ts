@@ -2,20 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   HOW_IT_WORKS_STEPS,
-  filterWorkflowSteps,
   getDpiRequirementCards,
   getPrintZoneRequirements,
 } from './howItWorksData';
 import { DPI_THRESHOLDS, PRINT_ZONES } from '../config/workshopConfig';
 
-test('HOW_IT_WORKS_STEPS covers both site and post-order phases cleanly', () => {
-  assert.equal(HOW_IT_WORKS_STEPS.length, 8);
-  const siteSteps = filterWorkflowSteps(HOW_IT_WORKS_STEPS, 'site');
-  const postOrderSteps = filterWorkflowSteps(HOW_IT_WORKS_STEPS, 'after-order');
-
-  assert.equal(siteSteps.length, 3);
-  assert.equal(postOrderSteps.length, 5);
-  assert.equal(filterWorkflowSteps(HOW_IT_WORKS_STEPS, 'all').length, 8);
+test('HOW_IT_WORKS_STEPS defines 4 clear sequential commercial steps', () => {
+  assert.equal(HOW_IT_WORKS_STEPS.length, 4);
 
   const ids = new Set<string>();
   HOW_IT_WORKS_STEPS.forEach((step, index) => {
@@ -23,7 +16,7 @@ test('HOW_IT_WORKS_STEPS covers both site and post-order phases cleanly', () => 
     ids.add(step.id);
     assert.equal(step.step, String(index + 1).padStart(2, '0'));
     assert.ok(step.title.length > 0);
-    assert.ok(step.plainExplanation.length > 20);
+    assert.ok(step.description.length > 20);
     assert.ok(step.imageAlt.length > 10);
   });
 });

@@ -529,3 +529,60 @@ test('POST /api/orders rejects JPEG when processed artwork requires alpha transp
   assert.equal(body.code, 'processed_requires_alpha');
 });
 
+test('POST /api/orders rejects invalid delivery_method, missing np_branch details, and terms_accepted: false', async () => {
+  const env: Env = {
+    ALLOWED_ORIGIN: 'https://presslab.ua',
+    SHEETS_WEBHOOK_URL: 'https://script.google.com/macros/s/demo/exec',
+    TELEGRAM_BOT_TOKEN: '123:bot',
+    TELEGRAM_CHAT_ID: '-100999',
+  };
+
+  const makeCustomForm = (extra: Record<string, unknown>): FormData => {
+    const fd = makeOrderForm(700, false);
+    const rawPayload = JSON.parse(String(fd.get('payload'))) as Record<string, unknown>;
+    fd.set('payload', JSON.stringify({ ...rawPayload, ...extra }));
+    return fd;
+  };
+
+  const badMethodRes = await handleOrderRequest(
+    new Request('https://presslab.ua/api/orders', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://presslab.ua',
+        'Idempotency-Key': 'idem-dlv-bad-method',
+        'CF-Connecting-IP': '198.51.100.81',
+      },
+      body: makeCustomForm({ delivery_method: 'drone_drop' }),
+    }),
+    env
+  );
+  assert.equal(badMethodRes.status, 400);
+  const badMethodBody = (await badMethodRes.json()) as { fieldErrors?: Record<string, string> };
+  assert.ok(badMethodBody.fieldErrors?.delivery_method);
+
+  const missingBranchRes = await handleOrderRequest(
+    new Request('https://presslab.ua/api/orders', {
+      method: 'POST',
+      headers: {
+        Origin: 'https://presslab.ua',
+        'Idempotency-Key': 'idem-dlv-no-branch',
+        'CF-Connecting-IP': '198.51.100.82',
+      },
+      body: makeCustomForm({
+        delivery_method: 'np_branch',
+        delivery_details: { city: 'Київ', branchOrLocker: '' },
+        payment_method: 'prepay',
+        terms_accepted: false,
+      }),
+    }),
+    env
+  );
+  assert.equal(missingBranchRes.status, 400);
+  const missingBranchBody = (await missingBranchRes.json()) as {
+    fieldErrors?: Record<string, string>;
+  };
+  assert.ok(missingBranchBody.fieldErrors?.['delivery_details.branchOrLocker']);
+  assert.ok(missingBranchBody.fieldErrors?.terms_accepted);
+});
+
+

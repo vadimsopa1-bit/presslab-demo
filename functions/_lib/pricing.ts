@@ -1,15 +1,32 @@
 import type {
   ArtworkPrintPayload,
   BlankColor,
+  DeliveryDetails,
+  DeliveryMethod,
   DpiStatus,
   GarmentSide,
   GarmentSize,
   GarmentType,
   OrderCustomerPayload,
   OrderValidationResult,
+  PaymentMethod,
   ServerPricingResult,
   ValidatedOrderPayload,
 } from './types';
+
+export const ALLOWED_DELIVERY_METHODS: readonly DeliveryMethod[] = [
+  'np_branch',
+  'np_locker',
+  'np_courier',
+  'ukrposhta',
+  'pickup',
+] as const;
+
+export const ALLOWED_PAYMENT_METHODS: readonly PaymentMethod[] = [
+  'full',
+  'prepay',
+  'cod',
+] as const;
 
 export const ALLOWED_GARMENT_TYPES: readonly GarmentType[] = ['tshirt', 'longsleeve'] as const;
 export const ALLOWED_SIZES: readonly GarmentSize[] = ['S', 'M', 'L', 'XL', 'XXL'] as const;
@@ -70,6 +87,20 @@ function parseGarmentSize(value: unknown): GarmentSize | null {
 function parseBlankColor(value: unknown): BlankColor | null {
   return typeof value === 'string' && (ALLOWED_COLORS as readonly string[]).includes(value)
     ? (value as BlankColor)
+    : null;
+}
+
+function parseDeliveryMethod(value: unknown): DeliveryMethod | null {
+  return typeof value === 'string' &&
+    (ALLOWED_DELIVERY_METHODS as readonly string[]).includes(value)
+    ? (value as DeliveryMethod)
+    : null;
+}
+
+function parsePaymentMethod(value: unknown): PaymentMethod | null {
+  return typeof value === 'string' &&
+    (ALLOWED_PAYMENT_METHODS as readonly string[]).includes(value)
+    ? (value as PaymentMethod)
     : null;
 }
 
@@ -272,6 +303,58 @@ export function validateOrderPayload(raw: unknown): OrderValidationResult {
     fieldErrors['customer.comment'] = `Максимум ${MAX_COMMENT_LENGTH} символів.`;
   }
 
+  let parsedDeliveryMethod: DeliveryMethod | undefined;
+  let parsedDeliveryDetails: DeliveryDetails | undefined;
+  if (raw.delivery_method !== undefined && raw.delivery_method !== null && raw.delivery_method !== '') {
+    const dm = parseDeliveryMethod(raw.delivery_method);
+    if (!dm) {
+      fieldErrors.delivery_method = 'Оберіть коректний спосіб доставки.';
+    } else {
+      parsedDeliveryMethod = dm;
+      const detailsObj = isPlainObject(raw.delivery_details) ? raw.delivery_details : {};
+      const city = readTrimmedString(detailsObj.city).slice(0, 100);
+      const branchOrLocker = readTrimmedString(detailsObj.branchOrLocker).slice(0, 120);
+      const address = readTrimmedString(detailsObj.address).slice(0, 180);
+
+      if (dm === 'pickup') {
+        parsedDeliveryDetails = {};
+      } else if (dm === 'np_courier') {
+        if (city.length < 2) {
+          fieldErrors['delivery_details.city'] = 'Вкажіть місто доставки.';
+        }
+        if (address.length < 5) {
+          fieldErrors['delivery_details.address'] = 'Вкажіть адресу доставки для кур’єра.';
+        }
+        parsedDeliveryDetails = { city, address };
+      } else {
+        if (city.length < 2) {
+          fieldErrors['delivery_details.city'] = 'Вкажіть місто доставки.';
+        }
+        if (branchOrLocker.length < 1) {
+          fieldErrors['delivery_details.branchOrLocker'] =
+            dm === 'np_locker'
+              ? 'Вкажіть номер поштомату.'
+              : 'Вкажіть номер відділення.';
+        }
+        parsedDeliveryDetails = { city, branchOrLocker };
+      }
+    }
+  }
+
+  let parsedPaymentMethod: PaymentMethod | undefined;
+  if (raw.payment_method !== undefined && raw.payment_method !== null && raw.payment_method !== '') {
+    const pm = parsePaymentMethod(raw.payment_method);
+    if (!pm) {
+      fieldErrors.payment_method = 'Оберіть коректний спосіб оплати.';
+    } else {
+      parsedPaymentMethod = pm;
+    }
+  }
+
+  if (raw.terms_accepted === false) {
+    fieldErrors.terms_accepted = 'Потрібно погодитися з умовами замовлення та друку.';
+  }
+
   const rawClientOrderId = readTrimmedString(raw.clientOrderId);
   if (
     rawClientOrderId &&
@@ -318,11 +401,23 @@ export function validateOrderPayload(raw: unknown): OrderValidationResult {
     raw.filmType === 'hot-peel' || raw.filmType === 'reflective' ? raw.filmType : 'cold-matte';
   const urgency = raw.urgency === 'express' ? 'express' : 'standard';
 
+  const resolvedDeliveryOrCity =
+    deliveryOrCity ||
+    (parsedDeliveryMethod === 'pickup'
+      ? 'Самовивіз (Київ, вул. Січових Стрільців, 42)'
+      : [
+          parsedDeliveryDetails?.city,
+          parsedDeliveryDetails?.branchOrLocker,
+          parsedDeliveryDetails?.address,
+        ]
+          .filter(Boolean)
+          .join(', '));
+
   const customer: OrderCustomerPayload = {
     contactName,
     email,
     phone,
-    deliveryOrCity,
+    deliveryOrCity: resolvedDeliveryOrCity.slice(0, MAX_DELIVERY_LENGTH),
     comment,
   };
 
@@ -333,6 +428,10 @@ export function validateOrderPayload(raw: unknown): OrderValidationResult {
     createdAtIso,
     source: 'presslab-web',
     customer,
+    ...(parsedDeliveryMethod ? { delivery_method: parsedDeliveryMethod } : {}),
+    ...(parsedDeliveryDetails ? { delivery_details: parsedDeliveryDetails } : {}),
+    ...(parsedPaymentMethod ? { payment_method: parsedPaymentMethod } : {}),
+    ...(typeof raw.terms_accepted === 'boolean' ? { terms_accepted: raw.terms_accepted } : {}),
     garment: {
       type: garmentType,
       label: sanitizeOptionalLabel(garmentObj?.label),

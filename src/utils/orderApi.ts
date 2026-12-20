@@ -1,4 +1,7 @@
+import { formatDeliverySummary } from '../config/orderOptions';
 import type {
+  DeliveryDetails,
+  DeliveryMethod,
   FilmType,
   GarmentSide,
   OrderCustomerContact,
@@ -6,10 +9,20 @@ import type {
   OrderRecord,
   OrderSubmissionPayload,
   OrderSubmitResult,
+  PaymentMethod,
   PrintBriefPayload,
   UrgencyTier,
 } from '../types/presslab';
-import type { RunQuantity } from '../config/workshopConfig';
+
+const ALLOWED_DELIVERY_METHODS: readonly DeliveryMethod[] = [
+  'np_branch',
+  'np_locker',
+  'np_courier',
+  'ukrposhta',
+  'pickup',
+];
+
+const ALLOWED_PAYMENT_METHODS: readonly PaymentMethod[] = ['full', 'prepay', 'cod'];
 
 const DEFAULT_API_TIMEOUT_MS = 15_000;
 const MAX_COMMENT_LENGTH = 1000;
@@ -67,6 +80,41 @@ export function validateOrderCustomer(fields: OrderCustomerContact): OrderCustom
     errors.comment = `Максимум ${MAX_COMMENT_LENGTH} символів.`;
   }
 
+  if (fields.deliveryMethod !== undefined) {
+    if (!ALLOWED_DELIVERY_METHODS.includes(fields.deliveryMethod)) {
+      errors.deliveryMethod = 'Оберіть спосіб доставки.';
+    } else if (fields.deliveryMethod === 'np_courier') {
+      const city = fields.deliveryDetails?.city?.trim() ?? '';
+      const address = fields.deliveryDetails?.address?.trim() ?? '';
+      if (city.length < 2) {
+        errors.deliveryCity = 'Вкажіть місто доставки.';
+      }
+      if (address.length < 5) {
+        errors.deliveryAddress = 'Вкажіть вулицю, будинок і квартиру/офіс.';
+      }
+    } else if (fields.deliveryMethod !== 'pickup') {
+      const city = fields.deliveryDetails?.city?.trim() ?? '';
+      const branch = fields.deliveryDetails?.branchOrLocker?.trim() ?? '';
+      if (city.length < 2) {
+        errors.deliveryCity = 'Вкажіть місто доставки.';
+      }
+      if (branch.length < 1) {
+        errors.deliveryBranch =
+          fields.deliveryMethod === 'np_locker'
+            ? 'Вкажіть номер поштомату.'
+            : 'Вкажіть номер відділення.';
+      }
+    }
+  }
+
+  if (fields.paymentMethod !== undefined && !ALLOWED_PAYMENT_METHODS.includes(fields.paymentMethod)) {
+    errors.paymentMethod = 'Оберіть спосіб оплати.';
+  }
+
+  if (fields.termsAccepted === false) {
+    errors.termsAccepted = 'Потрібно погодитися з умовами замовлення та правилами.';
+  }
+
   return errors;
 }
 
@@ -97,17 +145,50 @@ export function buildOrderSubmissionPayload(params: {
   const nowIso = params.nowIso ?? new Date().toISOString();
   const clientOrderId = params.clientOrderId ?? generateOrderId();
   const idempotencyKey = params.idempotencyKey ?? generateIdempotencyKey();
+  const hasExplicitDelivery = params.customer.deliveryMethod !== undefined;
+  const deliveryMethod: DeliveryMethod | undefined =
+    params.customer.deliveryMethod && ALLOWED_DELIVERY_METHODS.includes(params.customer.deliveryMethod)
+      ? params.customer.deliveryMethod
+      : undefined;
+  const rawDetails = params.customer.deliveryDetails;
+  const deliveryDetails: DeliveryDetails | undefined = !deliveryMethod
+    ? undefined
+    : deliveryMethod === 'pickup'
+      ? {}
+      : deliveryMethod === 'np_courier'
+        ? {
+            city: rawDetails?.city?.trim() ?? '',
+            address: rawDetails?.address?.trim() ?? '',
+          }
+        : {
+            city: rawDetails?.city?.trim() ?? '',
+            branchOrLocker: rawDetails?.branchOrLocker?.trim() ?? '',
+          };
+  const paymentMethod: PaymentMethod | undefined =
+    params.customer.paymentMethod && ALLOWED_PAYMENT_METHODS.includes(params.customer.paymentMethod)
+      ? params.customer.paymentMethod
+      : undefined;
+  const termsAccepted = params.customer.termsAccepted;
+
+  const computedDeliverySummary = hasExplicitDelivery
+    ? formatDeliverySummary(deliveryMethod, deliveryDetails, params.customer.deliveryOrCity)
+    : params.customer.deliveryOrCity.trim();
+
   const customer: OrderCustomerContact = {
     contactName: params.customer.contactName.trim(),
     email: params.customer.email.trim(),
     phone: params.customer.phone.trim(),
-    deliveryOrCity: params.customer.deliveryOrCity.trim(),
+    deliveryOrCity: computedDeliverySummary,
     comment: params.customer.comment.trim(),
+    ...(deliveryMethod ? { deliveryMethod } : {}),
+    ...(deliveryDetails ? { deliveryDetails } : {}),
+    ...(paymentMethod ? { paymentMethod } : {}),
+    ...(typeof termsAccepted === 'boolean' ? { termsAccepted } : {}),
   };
 
   const brief = params.brief;
-  const quantity: RunQuantity = brief ? brief.quantity : (1 as RunQuantity);
-  const itemsCount = brief ? brief.quantity : Math.max(1, Math.round(params.fallbackItemsCount));
+  const quantity = brief ? Math.max(1, Math.min(500, Math.round(brief.quantity))) : 1;
+  const itemsCount = brief ? quantity : Math.max(1, Math.round(params.fallbackItemsCount));
   const meters = Math.max(
     0.5,
     Number((brief ? brief.meters : params.fallbackMeters).toFixed(2))
@@ -122,6 +203,10 @@ export function buildOrderSubmissionPayload(params: {
     createdAtIso: nowIso,
     source: 'presslab-web',
     customer,
+    ...(deliveryMethod ? { delivery_method: deliveryMethod } : {}),
+    ...(deliveryDetails ? { delivery_details: deliveryDetails } : {}),
+    ...(paymentMethod ? { payment_method: paymentMethod } : {}),
+    ...(typeof termsAccepted === 'boolean' ? { terms_accepted: termsAccepted } : {}),
     garment: brief
       ? {
           type: brief.garmentType,
@@ -209,6 +294,9 @@ export function payloadToOrderRecord(
     garment: payload.garment,
     prints: payload.prints,
     pricing: payload.pricing,
+    deliveryMethod: payload.delivery_method,
+    deliveryDetails: payload.delivery_details,
+    paymentMethod: payload.payment_method,
     ...(overrides?.serverStatus ? { serverStatus: overrides.serverStatus } : {}),
   };
 }
@@ -283,6 +371,20 @@ export function sanitizeStoredOrders(raw: unknown): OrderRecord[] {
       garment: (obj.garment as OrderRecord['garment']) ?? undefined,
       prints: (obj.prints as OrderRecord['prints']) ?? undefined,
       pricing: (obj.pricing as OrderRecord['pricing']) ?? undefined,
+      deliveryMethod:
+        typeof obj.deliveryMethod === 'string' &&
+        ALLOWED_DELIVERY_METHODS.includes(obj.deliveryMethod as DeliveryMethod)
+          ? (obj.deliveryMethod as DeliveryMethod)
+          : undefined,
+      deliveryDetails:
+        obj.deliveryDetails && typeof obj.deliveryDetails === 'object'
+          ? (obj.deliveryDetails as DeliveryDetails)
+          : undefined,
+      paymentMethod:
+        typeof obj.paymentMethod === 'string' &&
+        ALLOWED_PAYMENT_METHODS.includes(obj.paymentMethod as PaymentMethod)
+          ? (obj.paymentMethod as PaymentMethod)
+          : undefined,
       ...(serverStatus ? { serverStatus } : {}),
     });
   }
@@ -337,6 +439,24 @@ function mapServerFieldErrors(raw: unknown): OrderCustomerErrors | undefined {
   }
   if (typeof src['customer.comment'] === 'string') {
     mapped.comment = src['customer.comment'];
+  }
+  if (typeof src.delivery_method === 'string') {
+    mapped.deliveryMethod = src.delivery_method;
+  }
+  if (typeof src['delivery_details.city'] === 'string') {
+    mapped.deliveryCity = src['delivery_details.city'];
+  }
+  if (typeof src['delivery_details.branchOrLocker'] === 'string') {
+    mapped.deliveryBranch = src['delivery_details.branchOrLocker'];
+  }
+  if (typeof src['delivery_details.address'] === 'string') {
+    mapped.deliveryAddress = src['delivery_details.address'];
+  }
+  if (typeof src.payment_method === 'string') {
+    mapped.paymentMethod = src.payment_method;
+  }
+  if (typeof src.terms_accepted === 'string') {
+    mapped.termsAccepted = src.terms_accepted;
   }
   return Object.keys(mapped).length > 0 ? mapped : undefined;
 }

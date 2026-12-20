@@ -20,6 +20,21 @@ export type GarmentSide = 'front' | 'back';
 
 export type OrderStatus = 'local-demo' | 'pending' | 'accepted' | 'rejected';
 
+export type DeliveryMethod =
+  | 'np_branch'
+  | 'np_locker'
+  | 'np_courier'
+  | 'ukrposhta'
+  | 'pickup';
+
+export type PaymentMethod = 'full' | 'prepay' | 'cod';
+
+export interface DeliveryDetails {
+  city?: string;
+  branchOrLocker?: string;
+  address?: string;
+}
+
 export interface DesignTemplate {
   id: string;
   name: string;
@@ -125,7 +140,7 @@ export interface OrderGarmentSpec {
 
 export interface OrderPricingEstimate {
   currency: 'UAH';
-  quantity: RunQuantity;
+  quantity: number;
   unitUah: number;
   discountPct: number;
   totalUah: number;
@@ -149,7 +164,7 @@ export interface PrintBriefPayload {
   widthMm: number;
   heightMm: number;
   meters: number;
-  quantity: RunQuantity;
+  quantity: number;
   unitUah: number;
   discountPct: number;
   dpi: number;
@@ -171,6 +186,10 @@ export interface OrderCustomerContact {
   phone: string;
   deliveryOrCity: string;
   comment: string;
+  deliveryMethod?: DeliveryMethod;
+  deliveryDetails?: DeliveryDetails;
+  paymentMethod?: PaymentMethod;
+  termsAccepted?: boolean;
 }
 
 export interface OrderCustomerErrors {
@@ -178,6 +197,12 @@ export interface OrderCustomerErrors {
   email?: string;
   phone?: string;
   deliveryOrCity?: string;
+  deliveryMethod?: string;
+  deliveryCity?: string;
+  deliveryBranch?: string;
+  deliveryAddress?: string;
+  paymentMethod?: string;
+  termsAccepted?: string;
   comment?: string;
 }
 
@@ -188,6 +213,10 @@ export interface OrderSubmissionPayload {
   createdAtIso: string;
   source: 'presslab-web';
   customer: OrderCustomerContact;
+  delivery_method?: DeliveryMethod;
+  delivery_details?: DeliveryDetails;
+  payment_method?: PaymentMethod;
+  terms_accepted?: boolean;
   garment: OrderGarmentSpec | null;
   prints: {
     front: ArtworkPrintSpec | null;
@@ -224,6 +253,9 @@ export interface OrderRecord {
     back: ArtworkPrintSpec | null;
   };
   pricing?: OrderPricingEstimate;
+  deliveryMethod?: DeliveryMethod;
+  deliveryDetails?: DeliveryDetails;
+  paymentMethod?: PaymentMethod;
   /** Authoritative delivery status returned by /api/orders ('SENT' | 'TG_FAILED'). */
   serverStatus?: 'SENT' | 'TG_FAILED';
 }
