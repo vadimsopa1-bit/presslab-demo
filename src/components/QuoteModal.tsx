@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Copy, Loader2, X } from 'lucide-react';
 import { BRAND_CONTACTS } from '../config/contactConfig';
 import {
   DELIVERY_METHOD_OPTIONS,
+  DEMO_PAYMENT_DETAILS,
   PAYMENT_METHOD_OPTIONS,
   formatDeliverySummary,
   getPaymentMethodLabel,
@@ -53,17 +54,7 @@ function getNextStepCopy(order: OrderRecord): string {
   if (order.status === 'local-demo') {
     return 'Заявка збережена лише у цьому браузері та не відправлена на сервер.';
   }
-  if (order.paymentMethod === 'full') {
-    return 'Менеджер перевірить макет і надішле реквізити для повної оплати. Після друку (1–2 робочі дні) отримаєте ТТН або сповіщення про готовність.';
-  }
-  if (order.paymentMethod === 'prepay') {
-    const prepay = Math.ceil(order.totalUah / 2);
-    return `Менеджер перевірить макет і надішле реквізити для передплати 50% (${formatUah(prepay)}). Решту оплатите при отриманні.`;
-  }
-  if (order.deliveryMethod === 'pickup') {
-    return `Менеджер перевірить макет і підтвердить готовність до самовивозу за адресою ${BRAND_CONTACTS.address}.`;
-  }
-  return 'Менеджер перевірить макет, підтвердить умови післяплати (за потреби — мінімальна передплата) і надішле ТТН після відправки.';
+  return 'Оператор зв’яжеться з вами для підтвердження замовлення, умов оплати та орієнтовної дати відправки.';
 }
 
 export function QuoteModal({
@@ -85,7 +76,8 @@ export function QuoteModal({
   const [deliveryCity, setDeliveryCity] = useState('');
   const [deliveryBranch, setDeliveryBranch] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('full');
+  const [paymentMethod] = useState<PaymentMethod>('full');
+  const [copiedField, setCopiedField] = useState<'iban' | 'recipient' | 'purpose' | null>(null);
   const [comment, setComment] = useState('');
   const [termsAccepted, setTermsAccepted] = useState(false);
 
@@ -115,7 +107,96 @@ export function QuoteModal({
 
   const displayItemsCount = brief ? brief.quantity : itemsCount;
   const displayTotalUah = brief ? brief.totalUah : totalUah;
-  const prepayAmount = Math.ceil(displayTotalUah / 2);
+
+  const handleCopy = async (field: 'iban' | 'recipient' | 'purpose', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(field);
+      window.setTimeout(() => {
+        setCopiedField((prev) => (prev === field ? null : prev));
+      }, 1800);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  };
+
+  const renderBankDetails = (amountUah: number) => (
+    <div className="w-full rounded-xl bg-[#060708]/85 border border-[rgba(245,245,247,0.16)] p-3.5 text-left text-xs flex flex-col gap-2.5 shadow-[inset_0_1px_4px_rgba(0,0,0,0.7)]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] text-[#8A8E96]">Отримувач (ПІБ)</p>
+          <p className="text-xs font-medium text-[#F5F5F7] break-words">
+            {DEMO_PAYMENT_DETAILS.recipientName}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleCopy('recipient', DEMO_PAYMENT_DETAILS.recipientName)}
+          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[rgba(245,245,247,0.18)] text-[11px] text-[#C2C5CB] hover:text-[#F5F5F7] cursor-pointer"
+          aria-label="Скопіювати ПІБ отримувача"
+        >
+          {copiedField === 'recipient' ? (
+            <Check className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <Copy className="w-3 h-3" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] text-[#8A8E96]">IBAN</p>
+          <p className="text-xs font-mono tabular-nums font-semibold text-[#F5F5F7] break-all">
+            {DEMO_PAYMENT_DETAILS.iban}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleCopy('iban', DEMO_PAYMENT_DETAILS.iban)}
+          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[rgba(245,245,247,0.18)] text-[11px] text-[#C2C5CB] hover:text-[#F5F5F7] cursor-pointer"
+          aria-label="Скопіювати IBAN"
+        >
+          {copiedField === 'iban' ? (
+            <Check className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <Copy className="w-3 h-3" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      <div className="flex items-start justify-between gap-2 pt-2 border-t border-[rgba(245,245,247,0.1)]">
+        <div className="min-w-0">
+          <p className="text-[11px] text-[#C2C5CB]">Призначення платежу (обов’язково)</p>
+          <p className="text-xs font-semibold text-[#F5F5F7]">
+            {DEMO_PAYMENT_DETAILS.paymentPurpose}
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void handleCopy('purpose', DEMO_PAYMENT_DETAILS.paymentPurpose)}
+          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[rgba(245,245,247,0.18)] text-[11px] text-[#C2C5CB] hover:text-[#F5F5F7] cursor-pointer"
+          aria-label="Скопіювати призначення платежу"
+        >
+          {copiedField === 'purpose' ? (
+            <Check className="w-3 h-3" aria-hidden="true" />
+          ) : (
+            <Copy className="w-3 h-3" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[rgba(245,245,247,0.1)]">
+        <span className="text-[11px] text-[#8A8E96]">До сплати (повна передоплата)</span>
+        <span className="text-xs font-mono tabular-nums font-semibold text-[#F5F5F7]">
+          {formatUah(amountUah)}
+        </span>
+      </div>
+
+      <p className="text-[11px] text-[#8A8E96] leading-snug">
+        {DEMO_PAYMENT_DETAILS.demoNotice}
+      </p>
+    </div>
+  );
 
   const activeCarrier: CarrierGroup =
     deliveryMethod === 'pickup'
@@ -400,22 +481,18 @@ export function QuoteModal({
                     )}
                   </span>
                 </div>
-                {submittedOrder.paymentMethod && (
-                  <div className="flex justify-between gap-3">
-                    <span>Оплата:</span>
-                    <span className="text-right">
-                      {getPaymentMethodLabel(submittedOrder.paymentMethod)}
-                      {submittedOrder.paymentMethod === 'prepay'
-                        ? ` (${formatUah(Math.ceil(submittedOrder.totalUah / 2))})`
-                        : ''}
-                    </span>
-                  </div>
-                )}
+                <div className="flex justify-between gap-3">
+                  <span>Оплата:</span>
+                  <span className="text-right">
+                    {getPaymentMethodLabel(submittedOrder.paymentMethod ?? 'full')}
+                  </span>
+                </div>
                 <div className="flex justify-between gap-3 pt-2 border-t border-[rgba(245,245,247,0.1)] font-semibold text-[#F5F5F7]">
                   <span>Сума:</span>
                   <span>{formatUah(submittedOrder.totalUah)}</span>
                 </div>
               </div>
+              {renderBankDetails(submittedOrder.totalUah)}
               <ShimmerButton variant="primary" size="lg" onClick={resetAndClose}>
                 Готово
               </ShimmerButton>
@@ -672,43 +749,18 @@ export function QuoteModal({
                 )}
               </fieldset>
 
-              {/* Payment selection */}
-              <fieldset className="flex flex-col gap-2 pt-3 border-t border-[rgba(245,245,247,0.1)]">
+              {/* Payment (full prepayment only) */}
+              <fieldset className="flex flex-col gap-2.5 pt-3 border-t border-[rgba(245,245,247,0.1)]">
                 <legend className="text-xs font-semibold text-[#F5F5F7]">Оплата *</legend>
-                <div className="flex flex-col gap-2">
-                  {PAYMENT_METHOD_OPTIONS.map((option) => {
-                    const active = paymentMethod === option.id;
-                    return (
-                      <label
-                        key={option.id}
-                        className={`flex items-start gap-2.5 rounded-xl border px-3.5 py-2.5 cursor-pointer transition-colors ${
-                          active
-                            ? 'border-[rgba(245,245,247,0.55)] bg-[rgba(245,245,247,0.08)]'
-                            : 'border-[rgba(245,245,247,0.14)] bg-[#060708]/60 hover:border-[rgba(245,245,247,0.3)]'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="paymentMethod"
-                          value={option.id}
-                          checked={active}
-                          disabled={isSubmitting}
-                          onChange={() => setPaymentMethod(option.id)}
-                          className="mt-0.5 accent-[#F5F5F7]"
-                        />
-                        <div className="flex flex-col gap-0.5 min-w-0">
-                          <span className="text-xs font-semibold text-[#F5F5F7]">
-                            {option.label}
-                            {option.id === 'prepay' ? ` · ${formatUah(prepayAmount)}` : ''}
-                          </span>
-                          <span className="text-[11px] text-[#8A8E96] leading-snug">
-                            {option.note}
-                          </span>
-                        </div>
-                      </label>
-                    );
-                  })}
+                <div className="rounded-xl border border-[rgba(245,245,247,0.5)] bg-[rgba(245,245,247,0.08)] px-3.5 py-2.5">
+                  <p className="text-xs font-semibold text-[#F5F5F7]">
+                    {PAYMENT_METHOD_OPTIONS[0].label}
+                  </p>
+                  <p className="text-[11px] text-[#8A8E96] mt-0.5 leading-snug">
+                    {PAYMENT_METHOD_OPTIONS[0].note}
+                  </p>
                 </div>
+                {renderBankDetails(displayTotalUah)}
               </fieldset>
 
               <label className="flex flex-col gap-1.5">
