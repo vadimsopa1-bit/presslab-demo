@@ -162,11 +162,6 @@ const GARMENT_TYPE_TABS: Array<{ id: GarmentTypeId; label: string }> = [
   { id: 'longsleeve', label: 'Лонгслів' },
 ];
 
-const SIDE_TABS: Array<{ id: ShirtSide; label: string }> = [
-  { id: 'front', label: 'Перед' },
-  { id: 'back', label: 'Зад' },
-];
-
 const EDITOR_TABS: Array<{ id: EditorTab; label: string }> = [
   { id: 'layout', label: 'Макет' },
   { id: 'effects', label: 'Обробка' },
@@ -1317,6 +1312,49 @@ export function PrintConfigurator({
     }
   };
 
+  const buildBothSideMockupFiles = (): Partial<Record<GarmentSide, File>> => {
+    const result: Partial<Record<GarmentSide, File>> = {};
+    try {
+      const scale = 2;
+      const fullW = Math.round(canvasSize.w * scale);
+      const fullH = Math.round(canvasSize.h * scale);
+      const halfW = Math.floor(fullW / 2);
+      if (halfW <= 0 || fullH <= 0) return result;
+
+      const fullCanvas = document.createElement('canvas');
+      fullCanvas.width = fullW;
+      fullCanvas.height = fullH;
+      const fullCtx = fullCanvas.getContext('2d');
+      if (!fullCtx) return result;
+      fullCtx.fillStyle = isLightTheme ? '#ECECE7' : '#090A0D';
+      fullCtx.fillRect(0, 0, fullW, fullH);
+      fullCtx.setTransform(scale, 0, 0, scale, 0, 0);
+      renderScene(fullCtx, canvasSize.w, canvasSize.h, false);
+
+      (['front', 'back'] as const).forEach((side) => {
+        const crop = document.createElement('canvas');
+        crop.width = halfW;
+        crop.height = fullH;
+        const cropCtx = crop.getContext('2d');
+        if (!cropCtx) return;
+        const srcX = side === 'front' ? 0 : fullW - halfW;
+        cropCtx.drawImage(fullCanvas, srcX, 0, halfW, fullH, 0, 0, halfW, fullH);
+        const dataUrl = crop.toDataURL('image/png');
+        if (!dataUrl.startsWith('data:image/png;base64,')) return;
+        const base64 = dataUrl.slice('data:image/png;base64,'.length);
+        const binary = window.atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        result[side] = new File([bytes], `mockup_${side}.png`, { type: 'image/png' });
+      });
+    } catch {
+      // Ignore mockup conversion errors; artwork files still submit cleanly
+    }
+    return result;
+  };
+
   const buildActiveAlphaPng = (): string => {
     try {
       const drawable =
@@ -1390,9 +1428,19 @@ export function PrintConfigurator({
       setActiveSide(unprintableSide);
       return;
     }
+    const hasFrontPrint = Boolean(sides.front.artwork);
+    const hasBackPrint = Boolean(sides.back.artwork);
+    const printSideLabel =
+      hasFrontPrint && hasBackPrint
+        ? 'Перед + Зад'
+        : hasFrontPrint
+          ? 'Перед'
+          : hasBackPrint
+            ? 'Зад'
+            : 'Без файлу';
     const sideLabel = activeSide === 'front' ? 'Перед' : 'Зад';
     const meters = Math.max(0.5, Number((((curMetrics.heightMm * (hasBothPrints ? 2 : 1)) * selectedQty) / 1000).toFixed(1)));
-    const sidesText = hasBothPrints ? 'Перед + Зад' : sideLabel;
+    const sidesText = printSideLabel;
     const payload = {
       generator: 'PRESSLAB',
       garmentType,
@@ -1549,8 +1597,17 @@ export function PrintConfigurator({
   };
 
   const handleOpenLeadFromBrief = async () => {
-    const meters = Math.max(0.5, Number((((curMetrics.heightMm * (hasBothPrints ? 2 : 1)) * selectedQty) / 1000).toFixed(1)));
-    const sidesText = hasBothPrints ? 'Перед + Зад' : activeSide === 'front' ? 'Перед' : 'Зад';
+    const hasFrontPrint = Boolean(sidesRef.current.front.artwork);
+    const hasBackPrint = Boolean(sidesRef.current.back.artwork);
+    const meters = Math.max(0.5, Number((((curMetrics.heightMm * (hasFrontPrint && hasBackPrint ? 2 : 1)) * selectedQty) / 1000).toFixed(1)));
+    const sidesText =
+      hasFrontPrint && hasBackPrint
+        ? 'Перед + Зад'
+        : hasFrontPrint
+          ? 'Перед'
+          : hasBackPrint
+            ? 'Зад'
+            : 'Без файлу';
     const artworkFiles: Partial<Record<GarmentSide, File>> = {};
     const sideSpecOverrides: Partial<Record<GarmentSide, Parameters<typeof buildSidePrintSpec>[1]>> = {};
 
@@ -1625,25 +1682,7 @@ export function PrintConfigurator({
       }
     }
 
-    const mockupFiles: Partial<Record<GarmentSide, File>> = {};
-    const mockupDataUrl = curSideState.artwork ? buildMockupPngDataUrl() : '';
-    if (mockupDataUrl.startsWith('data:image/png;base64,')) {
-      try {
-        const base64 = mockupDataUrl.slice('data:image/png;base64,'.length);
-        const binary = window.atob(base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i += 1) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        mockupFiles[activeSide] = new File(
-          [bytes],
-          `mockup_${activeSide}.png`,
-          { type: 'image/png' }
-        );
-      } catch {
-        // Ignore mockup conversion errors; artwork originals still submit cleanly
-      }
-    }
+    const mockupFiles: Partial<Record<GarmentSide, File>> = buildBothSideMockupFiles();
 
     onOpenBrief({
       view: garmentType,
@@ -1712,14 +1751,6 @@ export function PrintConfigurator({
             value={garmentType}
             onChange={(nextType) => setGarmentType(nextType)}
             ariaLabel="Тип виробу"
-            size="sm"
-          />
-
-          <SlidingTabs
-            options={SIDE_TABS}
-            value={activeSide}
-            onChange={(side) => setActiveSide(side)}
-            ariaLabel={`Сторона ${garmentGenitive}`}
             size="sm"
           />
         </div>
